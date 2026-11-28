@@ -40,8 +40,8 @@ import os
 import re
 import sys
 import time
-import threading
-from concurrent.futures import ThreadPoolExecutor, as_completed
+import warnings
+from concurrent.futures import ProcessPoolExecutor, as_completed
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Any, Dict, Iterable, List, Optional, Tuple
@@ -61,13 +61,9 @@ UNIVERSE_CACHE_DAYS = 7
 MIN_DAILY_COVERAGE_RATIO = 0.80
 RECENT_DAILY_COMPLETENESS_DAYS = 10
 MARKET_CLOSE_HOUR = 16
-DEFAULT_WORKERS = 8
+DEFAULT_WORKERS = 6
 DEFAULT_RETRY = 2
 DEFAULT_SCORE_HISTORY_DAYS = 250
-
-# AKShare / MiniRacer 全局线程锁：避免多个线程同时进入底层 V8 引擎。
-# 仅保护行情接口调用，不锁定缓存读取、数据清洗和统计计算。
-_AKSHARE_LOCK = threading.RLock()
 
 CORE_CANDIDATES = (
     "18_zigzag_signal_analyzer.py",
@@ -92,6 +88,7 @@ class Config:
     max_stocks: int = 0
     no_score: bool = False
     score_history_days: int = DEFAULT_SCORE_HISTORY_DAYS
+    core_file: Optional[str] = None
 
 
 # ---------------------------------------------------------------------------
@@ -423,7 +420,9 @@ def _fetch_daily_price(ak: Any, symbol: str,
         if end_text is not None:
             kwargs["end_date"] = end_text
         try:
-            raw = fetcher(**kwargs)
+            with warnings.catch_warnings():
+                warnings.filterwarnings("ignore", category=UserWarning, module=r"akshare\..*")
+                raw = fetcher(**kwargs)
             if raw is not None and not raw.empty:
                 return raw
             errors.append(f"{fetcher_name}: 接口返回空数据")
@@ -474,7 +473,7 @@ def load_or_fetch_price(code: str, name: str, cfg: Config) -> Tuple[str, str, pd
     if (
         cached_frame is not None
         and not cfg.force_refresh
-        and _cache_is_fresh(path, expected_latest)
+        and bool((cached_frame["Date"].dt.normalize() >= expected_latest).any())
     ):
         return code, name, cached_frame, None
 
@@ -483,10 +482,7 @@ def load_or_fetch_price(code: str, name: str, cfg: Config) -> Tuple[str, str, pd
     retry_limit = min(max(int(cfg.retry), 0), 1)
     for attempt in range(retry_limit + 1):
         try:
-            # AKShare 部分数据接口会调用 MiniRacer/V8。
-            # 对底层接口调用串行化，避免多个工作线程同时初始化/调用 V8。
-            with _AKSHARE_LOCK:
-                raw = _fetch_daily_price(ak, code, cfg.start_date, cfg.end_date)
+            raw = _fetch_daily_price(ak, code, cfg.start_date, cfg.end_date)
             fetched_frame = _normalize_price_frame(raw)
             if fetched_frame.empty:
                 raise ValueError("接口返回空数据")
@@ -500,7 +496,7 @@ def load_or_fetch_price(code: str, name: str, cfg: Config) -> Tuple[str, str, pd
         except Exception as exc:  # pragma: no cover - 由实时接口决定
             last_error = str(exc)
             if attempt < retry_limit:
-                time.sleep(10 * (2 ** attempt))
+                time.sleep(2 * (2 ** attempt))
 
     # 刷新失败时继续使用旧缓存，保证单只股票的历史数据不会从全市场统计中消失。
     if cached_frame is not None and not cached_frame.empty:
@@ -1246,13 +1242,9 @@ def analyze(cfg: Config, core: Any) -> Tuple[Dict[str, Any], List[Dict[str, Any]
         done += 1
         if frame is None or frame.empty:
             failed += 1
-            if failed <= 10:
-                print(f"⚠️ {name}({code}) 跳过：{err or '无数据'}")
             return
         if err:
             stale_cache_fallback += 1
-            if stale_cache_fallback <= 10:
-                print(f"⚠️ {name}({code})：{err}")
         frame["Date"] = pd.to_datetime(frame["Date"], errors="coerce")
         frame_dates = frame["Date"].dropna().dt.normalize()
         if bool((frame_dates == cfg.end_date.normalize()).any()):
@@ -1287,11 +1279,11 @@ def analyze(cfg: Config, core: Any) -> Tuple[Dict[str, Any], List[Dict[str, Any]
                     "bpairs": [("全部A股", "全市场")], "ind": sf,
                 })
 
-    # 网络抓取使用分批 Future，避免一次性创建 5000+ 个任务并长期保留结果。
-    # GitHub Actions 内存较小，且 AKShare 的底层网络/解析库不适合高并发长时间运行。
-    workers = max(1, min(int(cfg.workers), 8))
+    # 使用多进程并发抓取：每个子进程拥有独立的 Python 与 V8/MiniRacer 实例，
+    # 既避免多线程调用 V8 崩溃，又能真正并发网络请求；分批提交以控制内存峰值。
+    workers = min(max(1, min(int(cfg.workers), 8)), max(1, len(tasks)))
     batch_size = max(workers * 4, 16)
-    with ThreadPoolExecutor(max_workers=workers) as pool:
+    with ProcessPoolExecutor(max_workers=workers) as pool:
         for batch_start in range(0, len(tasks), batch_size):
             batch = tasks[batch_start:batch_start + batch_size]
             futures = [pool.submit(load_or_fetch_price, code, name, cfg)
@@ -1337,6 +1329,7 @@ def analyze(cfg: Config, core: Any) -> Tuple[Dict[str, Any], List[Dict[str, Any]
     print(f"目标日行情缓存不含目标日期：{target_date_missing_count}")
     print(f"最低有效样本要求：{min_target_samples}")
     print(f"目标日收益样本覆盖率：{target_coverage:.2%}")
+    print(f"未获取到有效行情：{failed} 只")
     print(f"刷新失败后沿用旧缓存：{stale_cache_fallback} 只")
     print("========================================\n")
 
@@ -1413,11 +1406,10 @@ def parse_args() -> Config:
     end = pd.Timestamp(args.end_date).normalize()
     if end < start:
         parser.error("--end-date 不能早于 --start-date")
-    # core-file 由 main 读取；挂到 Config 上仅为保持参数解析集中。
     cfg = Config(start, end, Path(args.cache_dir), Path(args.output_dir),
                  max(1, args.workers), max(0, args.retry), args.force_refresh,
-                 max(0, args.max_stocks), args.no_score, max(0, args.score_history_days))
-    cfg.core_file = args.core_file  # type: ignore[attr-defined]
+                 max(0, args.max_stocks), args.no_score, max(0, args.score_history_days),
+                 args.core_file)
     return cfg
 
 
