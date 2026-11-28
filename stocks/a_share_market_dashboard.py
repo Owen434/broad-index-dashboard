@@ -40,6 +40,7 @@ import os
 import re
 import sys
 import time
+import threading
 from concurrent.futures import ThreadPoolExecutor, as_completed
 from dataclasses import dataclass
 from pathlib import Path
@@ -63,6 +64,10 @@ MARKET_CLOSE_HOUR = 16
 DEFAULT_WORKERS = 8
 DEFAULT_RETRY = 2
 DEFAULT_SCORE_HISTORY_DAYS = 250
+
+# AKShare / MiniRacer 全局线程锁：避免多个线程同时进入底层 V8 引擎。
+# 仅保护行情接口调用，不锁定缓存读取、数据清洗和统计计算。
+_AKSHARE_LOCK = threading.RLock()
 
 CORE_CANDIDATES = (
     "18_zigzag_signal_analyzer.py",
@@ -478,7 +483,10 @@ def load_or_fetch_price(code: str, name: str, cfg: Config) -> Tuple[str, str, pd
     retry_limit = min(max(int(cfg.retry), 0), 1)
     for attempt in range(retry_limit + 1):
         try:
-            raw = _fetch_daily_price(ak, code, cfg.start_date, cfg.end_date)
+            # AKShare 部分数据接口会调用 MiniRacer/V8。
+            # 对底层接口调用串行化，避免多个工作线程同时初始化/调用 V8。
+            with _AKSHARE_LOCK:
+                raw = _fetch_daily_price(ak, code, cfg.start_date, cfg.end_date)
             fetched_frame = _normalize_price_frame(raw)
             if fetched_frame.empty:
                 raise ValueError("接口返回空数据")
