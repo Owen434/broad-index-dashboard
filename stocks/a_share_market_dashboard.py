@@ -1042,7 +1042,7 @@ function renderDistribution(day){
  if(!day){Plotly.purge('distributionChart');$('distributionStats').innerHTML='';return;}
  $('distributionTitle').textContent=(mode==='latest'?'最新交易日':'所选交易日')+'：'+day.date+' 股票涨跌幅分布';
  const edges=day.hist_edges||[], counts=[...(day.hist_counts||[])];
- const pct=v=>(v*100).toFixed(2)+'%';
+ const pct=v=>(v*100).toFixed(0)+'%';
  const labels=edges.slice(0,-1).map((v,i)=>pct(v)+'~'+pct(edges[i+1]));
  const barColors=edges.slice(0,-1).map(v=>v<0?C.green:C.red);
  if(day.flat>0){
