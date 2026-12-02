@@ -992,7 +992,7 @@ __PLOTLY__
   .pos{color:var(--up)} .neg{color:var(--down)}
   #note{color:var(--muted);font-size:12px;margin:10px 0 10px}
   #shotTip{color:var(--muted);font-size:12px}
-  #chart{background:var(--panel);border:1px solid var(--line);border-radius:8px;padding:6px}
+  #chart{background:var(--panel);border:1px solid var(--line);border-radius:8px;padding:6px;width:100%;min-width:0;overflow:hidden}
   .tablePanel{background:var(--panel);border:1px solid var(--line);border-radius:8px;overflow:hidden;margin-top:8px}
   .tableBar{display:flex;align-items:center;gap:10px;flex-wrap:wrap;padding:12px 14px;border-bottom:1px solid var(--line)}
   .tableBar select,.tableBar input{min-width:150px}
@@ -1076,6 +1076,14 @@ __PLOTLY__
   <div class="bcPanel" id="broadPanel">
     <div class="bcTitle" id="bcTitle"></div>
     <div class="bcScroll"><table class="bcTable" id="bcTable"></table></div>
+    <div class="tableFoot" id="bcFoot">
+      <span id="bcSummary"></span>
+      <div class="pageCtl" id="bcPaging">
+        <button class="btn" id="bcPrev">上一页</button>
+        <span id="bcPage"></span>
+        <button class="btn" id="bcNext">下一页</button>
+      </div>
+    </div>
   </div>
 
   <div class="sect">每日申赎明细</div>
@@ -1130,7 +1138,7 @@ __PLOTLY__
 const DATA = __DATA__;
 const GD = document.getElementById('chart');
 const SEL = document.getElementById('itemSelect');
-const PLOT_H = 980;
+const PLOT_H = 780;
 
 let MODE = 'etf';
 let KEY  = DATA.etfOrder[0];
@@ -1227,7 +1235,7 @@ function winRange(arrs, i0, i1, opt){
 }
 
 /* ---------- 图 ---------- */
-const DOM = {r1:[0.775,1.0], r2:[0.525,0.735], r3:[0.275,0.485], r4:[0.0,0.235]};
+const DOM = {r1:[0.69,1.0], r2:[0.28,0.63], r3:[0.0,0.22]};
 
 function rowTitle(text, top){
   return {text, x:0, xref:'paper', y:top + 0.017, yref:'paper',
@@ -1244,18 +1252,15 @@ function traces(item){
      hovertemplate:'%{y:.4f}<extra>' + pName + '</extra>'},
 
     {type:'scatter', mode:'lines', x:X, y:item.shares, name:'份额(亿份)',
-     xaxis:'x2', yaxis:'y2', line:{color:'#7d5ba6', width:1.5}, connectgaps:false,
+     xaxis:'x2', yaxis:'y2', line:{color:'#7d5ba6', width:1.6},
+     fill:'tozeroy', fillcolor:'rgba(125,91,166,0.18)', connectgaps:false,
      hovertemplate:'%{y:,.2f} 亿份<extra>份额</extra>'},
-    {type:'bar', x:X, y:item.flow, name:'净申赎份额(亿份)',
-     xaxis:'x2', yaxis:'y5', marker:{color:barColor(item.flow)},
-     hovertemplate:'%{y:,.3f} 亿份<extra>净申赎份额</extra>'},
-
     {type:'bar', x:X, y:item.amount, name:'净申赎金额(亿元)',
-     xaxis:'x3', yaxis:'y3', marker:{color:barColor(item.amount)},
+     xaxis:'x2', yaxis:'y5', marker:{color:barColor(item.amount)},
      hovertemplate:'%{y:,.3f} 亿元<extra>净申赎金额</extra>'},
 
     {type:'scatter', mode:'lines', x:X, y:item.pct, name:'净申赎绝对值分位',
-     xaxis:'x4', yaxis:'y4', line:{color:'#d62728', width:1.4}, connectgaps:false,
+     xaxis:'x3', yaxis:'y3', line:{color:'#d62728', width:1.4}, connectgaps:false,
      hovertemplate:'%{y:.0%}<extra>分位</extra>'}
   ];
 }
@@ -1265,27 +1270,29 @@ function layout(item, xr){
   const padDay = (d, n) => { const t = utc(d); t.setUTCDate(t.getUTCDate() + n); return ymd(t); };
   const xrPad = [padDay(xr[0], -2), padDay(xr[1], 2)];
   const yPrice  = winRange([item.price], i0, i1, {pad:0.06});
-  const yShare  = winRange([item.shares], i0, i1, {pad:0.10});
-  const yFlow   = winRange([item.flow], i0, i1, {zero:true, pad:0.12});
+  const yShare  = winRange([item.shares], i0, i1, {zero:true, pad:0.08});
   const yAmount = winRange([item.amount], i0, i1, {zero:true, pad:0.12});
 
-  // 只给基准 x 轴设 range, x2/x3/x4 用 matches 跟随, 免得两处 range 打架
+  // 只给基准 x 轴设 range, x2/x3 用 matches 跟随, 免得两处 range 打架
   const ax = (dom, tick) => ({
     domain:[0,1], anchor:dom, showgrid:true, gridcolor:'rgba(0,0,0,.05)',
     showticklabels:!!tick, showspikes:true, spikemode:'across',
     spikethickness:1, spikecolor:'rgba(0,0,0,.35)', spikedash:'dot',
-    type:'date', hoverformat:'%Y-%m-%d'
+    type:'date', hoverformat:'%Y-%m-%d', tickformat:'%Y-%m-%d',
+    tickformatstops:[
+      {dtickrange:[null, 'M1'], value:'%Y-%m-%d'},
+      {dtickrange:['M1', null], value:'%Y-%m'}
+    ]
   });
 
   const L = {
-    height:PLOT_H, template:'plotly_white', bargap:0.12, barmode:'overlay',
+    autosize:true, height:PLOT_H, template:'plotly_white', bargap:0.12, barmode:'overlay',
     hovermode:'x unified', showlegend:false,
     margin:{l:66, r:66, t:34, b:38},
     paper_bgcolor:'#fff', plot_bgcolor:'#fff',
     xaxis:  Object.assign(ax('y', false), {range:xrPad}),
     xaxis2: Object.assign(ax('y2', false), {matches:'x'}),
-    xaxis3: Object.assign(ax('y3', false), {matches:'x'}),
-    xaxis4: Object.assign(ax('y4', true),  {matches:'x'}),
+    xaxis3: Object.assign(ax('y3', true),  {matches:'x'}),
 
     yaxis: {domain:DOM.r1, gridcolor:'rgba(0,0,0,.05)', tickformat:'.3f',
             range:yPrice || undefined, automargin:true},
@@ -1293,25 +1300,21 @@ function layout(item, xr){
             title:{text:'亿份', font:{size:11, color:'#8a94a0'}},
             range:yShare || undefined, automargin:true},
     yaxis5:{overlaying:'y2', side:'right', showgrid:false, tickformat:',.2f',
-            zeroline:true, zerolinecolor:'rgba(0,0,0,.25)',
-            range:yFlow || undefined},
-    yaxis3:{domain:DOM.r3, gridcolor:'rgba(0,0,0,.05)', tickformat:',.2f',
             title:{text:'亿元', font:{size:11, color:'#8a94a0'}},
             zeroline:true, zerolinecolor:'rgba(0,0,0,.25)',
             range:yAmount || undefined, automargin:true},
-    yaxis4:{domain:DOM.r4, gridcolor:'rgba(0,0,0,.05)', range:[0,1],
+    yaxis3:{domain:DOM.r3, gridcolor:'rgba(0,0,0,.05)', range:[0,1],
             tickformat:'.0%', tickvals:[0,0.2,0.5,0.8,1], automargin:true},
 
     annotations:[
       rowTitle(item.kind === 'group' ? '归一化价格(组内等权, 首日=1)' : '复权价(净值日增长率口径)', DOM.r1[1]),
-      rowTitle('份额(亿份, 左) / 净申赎份额(亿份, 右)', DOM.r2[1]),
-      rowTitle('净申赎金额(亿元)', DOM.r3[1]),
-      rowTitle('净申赎绝对值分位(120日滚动)', DOM.r4[1])
+      rowTitle('份额(亿份, 左) / 净申赎金额(亿元, 右)', DOM.r2[1]),
+      rowTitle('净申赎绝对值分位(120日滚动)', DOM.r3[1])
     ],
     shapes:[
-      {type:'line', xref:'paper', x0:0, x1:1, yref:'y4', y0:0.8, y1:0.8,
+      {type:'line', xref:'paper', x0:0, x1:1, yref:'y3', y0:0.8, y1:0.8,
        line:{color:'rgba(214,39,40,.55)', width:1, dash:'dash'}},
-      {type:'line', xref:'paper', x0:0, x1:1, yref:'y4', y0:0.2, y1:0.2,
+      {type:'line', xref:'paper', x0:0, x1:1, yref:'y3', y0:0.2, y1:0.2,
        line:{color:'rgba(44,160,44,.55)', width:1, dash:'dash'}}
     ]
   };
@@ -1433,6 +1436,8 @@ function render(){
    固定取最近 BC_DAYS 个有数据的交易日(≈一个月), 列按窗口内合计净流入从大到小排;
    红=净申购 / 绿=净赎回, 颜色深浅按"当列"窗口内最大绝对值归一。 */
 const BC_DAYS = 20;
+const BC_PAGE_SIZE = 8;
+let BC_PAGE = 0;
 const bcOk = v => v !== null && v !== undefined && !isNaN(v);
 
 function bcShade(v, m){
@@ -1454,6 +1459,7 @@ function renderBroadTable(){
   const isG = MODE === 'group';
   const keys = (isG ? DATA.broadGroups : DATA.broadEtfs) || [];
   const tb = document.getElementById('bcTable');
+  const foot = document.getElementById('bcFoot');
   document.getElementById('bcTitle').textContent =
     '最近一个月 · ' + (isG ? '各类宽基ETF' : '各只宽基ETF') +
     '日度净流入（亿元，红=净申购 / 绿=净赎回，颜色深浅按当列相对大小）';
@@ -1463,6 +1469,7 @@ function renderBroadTable(){
     if (keys.some(k => bcOk(DATA.items[k].amount[i]))) end = i;
   if (end < 0){
     tb.innerHTML = '<tbody><tr><td class="bcNa" style="text-align:center;padding:24px">没有可显示的数据</td></tr></tbody>';
+    foot.style.display = 'none';
     return;
   }
   const i0 = Math.max(0, end - BC_DAYS + 1);
@@ -1477,6 +1484,11 @@ function renderBroadTable(){
   });
   cols.sort((a, b) => b.sum - a.sum);
 
+  const pages = Math.max(1, Math.ceil(cols.length / BC_PAGE_SIZE));
+  BC_PAGE = Math.max(0, Math.min(BC_PAGE, pages - 1));
+  const start = BC_PAGE * BC_PAGE_SIZE;
+  const pageCols = cols.slice(start, start + BC_PAGE_SIZE);
+
   const total = idx.map(i => {
     let s = 0, n = 0;
     cols.forEach(c => { const v = c.it.amount[i]; if (bcOk(v)){ s += v; n++; } });
@@ -1484,9 +1496,9 @@ function renderBroadTable(){
   });
   const maxAbs = arr => arr.reduce((m, v) => bcOk(v) ? Math.max(m, Math.abs(v)) : m, 0);
   const mTotal = maxAbs(total);
-  const mCol = cols.map(c => maxAbs(idx.map(i => c.it.amount[i])));
+  const mCol = pageCols.map(c => maxAbs(idx.map(i => c.it.amount[i])));
 
-  const head = '<thead><tr><th>日期</th><th>合计</th>' + cols.map(c => {
+  const head = '<thead><tr><th>日期</th><th>合计</th>' + pageCols.map(c => {
     const label = isG ? c.it.group : c.it.name.replace(/^\d+\s*/, '');
     return '<th title="' + c.it.name + '">' + label +
            (isG ? '' : '<br><span class="bcCode">' + c.k + '</span>') + '</th>';
@@ -1497,10 +1509,24 @@ function renderBroadTable(){
     : '<td class="bcNa">—</td>';
   const body = '<tbody>' + idx.map((i, r) =>
     '<tr><td>' + X[i] + '</td>' + cellHtml(total[r], mTotal, 1) +
-    cols.map((c, j) => cellHtml(c.it.amount[i], mCol[j], 2)).join('') + '</tr>'
+    pageCols.map((c, j) => cellHtml(c.it.amount[i], mCol[j], 2)).join('') + '</tr>'
   ).join('') + '</tbody>';
   tb.innerHTML = head + body;
+
+  foot.style.display = '';
+  document.getElementById('bcSummary').textContent =
+    `${cols.length ? start + 1 : 0}–${Math.min(start + BC_PAGE_SIZE, cols.length)} / ${cols.length} ${isG ? '个合并标的' : '只ETF'} · 最近 ${idx.length} 个交易日`;
+  document.getElementById('bcPage').textContent = `${BC_PAGE + 1} / ${pages}`;
+  document.getElementById('bcPrev').disabled = BC_PAGE <= 0;
+  document.getElementById('bcNext').disabled = BC_PAGE >= pages - 1;
 }
+
+document.getElementById('bcPrev').addEventListener('click', () => {
+  if (BC_PAGE > 0){ BC_PAGE--; renderBroadTable(); }
+});
+document.getElementById('bcNext').addEventListener('click', () => {
+  BC_PAGE++; renderBroadTable();
+});
 
 /* ---------- 每日申赎表 ---------- */
 let TABLE_PAGE = 0;
@@ -1632,9 +1658,8 @@ function onRelayout(ev){
   const up = {};
   const set = (k, v) => { if (v) up[k] = v; };
   set('yaxis.range',  winRange([item.price],  i0, i1, {pad:0.06}));
-  set('yaxis2.range', winRange([item.shares], i0, i1, {pad:0.10}));
-  set('yaxis5.range', winRange([item.flow],   i0, i1, {zero:true, pad:0.12}));
-  set('yaxis3.range', winRange([item.amount], i0, i1, {zero:true, pad:0.12}));
+  set('yaxis2.range', winRange([item.shares], i0, i1, {zero:true, pad:0.08}));
+  set('yaxis5.range', winRange([item.amount], i0, i1, {zero:true, pad:0.12}));
   if (!Object.keys(up).length) return;
   SYNCING = true;
   Plotly.relayout(GD, up).then(() => { SYNCING = false; });
@@ -1681,6 +1706,7 @@ SEL.addEventListener('change', () => { KEY = SEL.value; render(); });
 document.getElementById('modeSeg').addEventListener('click', e => {
   const b = e.target.closest('button'); if (!b) return;
   MODE = b.dataset.mode;
+  BC_PAGE = 0;
   [...e.currentTarget.children].forEach(x => x.classList.toggle('on', x === b));
   fillSelect(); render(); renderBroadTable();
 });
@@ -1848,6 +1874,18 @@ fillSelect();
 render();
 renderBroadTable();
 GD.on('plotly_relayout', onRelayout);
+
+let resizeTimer = null;
+const scheduleChartResize = () => {
+  if (resizeTimer) cancelAnimationFrame(resizeTimer);
+  resizeTimer = requestAnimationFrame(() => {
+    if (GD && GD.data) Plotly.Plots.resize(GD);
+  });
+};
+if (typeof ResizeObserver !== 'undefined') {
+  new ResizeObserver(scheduleChartResize).observe(GD);
+}
+window.addEventListener('resize', scheduleChartResize);
 </script>
 </body>
 </html>

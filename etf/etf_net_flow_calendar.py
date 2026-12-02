@@ -170,6 +170,19 @@ _HTML_TEMPLATE = r"""<!DOCTYPE html>
   .screenshot-btn { background:#fff; color:#059669; border:1px solid #059669; padding:6px 16px; border-radius:4px; cursor:pointer; font-size:12px; }
   .screenshot-btn:hover { background:#059669; color:#fff; }
   .screenshot-btn:disabled { opacity:.6; cursor:default; }
+  .rank-btn { background:#fff; color:#2563eb; border:1px solid #2563eb; padding:6px 16px; border-radius:4px; cursor:pointer; font-size:12px; margin-right:6px; transition:background-color .2s,color .2s; }
+  .rank-btn:hover, .rank-btn.active { background:#2563eb; color:#fff; }
+  .rank-wrap { background:#fff; border:1px solid #e5e7eb; border-radius:8px; padding:12px; box-shadow:0 1px 2px rgba(0,0,0,0.05); overflow-x:auto; }
+  .rank-title { text-align:center; color:#4338ca; font-size:15px; font-weight:bold; margin:4px 0 12px 0; }
+  .rank-table { width:100%; border-collapse:collapse; font-size:12px; white-space:nowrap; font-variant-numeric:tabular-nums; }
+  .rank-table th, .rank-table td { border:1px solid #e5e7eb; padding:6px 8px; text-align:center; }
+  .rank-table th { background:#f8fafc; color:#1f2937; font-weight:bold; vertical-align:top; }
+  .rank-table th.sortable { cursor:pointer; user-select:none; }
+  .rank-table th.sortable:hover { background:#eef2ff; }
+  .rank-table th.sorted { background:#e0e7ff; color:#1e40af; }
+  .rank-sub { font-size:10px; font-weight:normal; color:#6b7280; line-height:1.45; margin-top:3px; }
+  .rank-name { color:#2563eb; cursor:pointer; font-weight:600; text-decoration:none; }
+  .rank-name:hover { text-decoration:underline; }
   #entity-title { text-align:center; color:#4338ca; font-size:15px; margin:14px 0 6px 0; font-weight:bold; }
   .calendar-grid { display:grid; grid-template-columns:repeat(4,1fr); gap:10px; }
   @media (max-width:900px) { .calendar-grid { grid-template-columns:repeat(2,1fr); } }
@@ -222,21 +235,36 @@ _HTML_TEMPLATE = r"""<!DOCTYPE html>
     <span class="group-label">年份：</span>
     <span id="year-group"></span>
   </div>
-  <button id="btn-screenshot" class="screenshot-btn">📷 保存截图</button>
+  <div>
+    <button id="btn-rank-view" class="rank-btn">📊 月度净申赎排名</button>
+    <button id="btn-screenshot" class="screenshot-btn">📷 保存截图</button>
+  </div>
 </div>
 
 <div id="capture-area">
-  <div id="entity-title"></div>
-  <div class="calendar-grid" id="calendar-grid"></div>
-  <div class="stats-row">
-    <div class="stats-col">
-      <h4>月份统计（当前年份，单位：亿元）</h4>
-      <table id="month-table"></table>
+  <div id="calendar-view">
+    <div id="entity-title"></div>
+    <div class="calendar-grid" id="calendar-grid"></div>
+    <div class="stats-row">
+      <div class="stats-col">
+        <h4>月份统计（当前年份，单位：亿元）</h4>
+        <table id="month-table"></table>
+      </div>
+    </div>
+    <div class="note">
+      说明：格内数值为当日净申赎金额（亿元），红色=净申购（资金流入），绿色=净赎回（资金流出），颜色深浅按该标的自身的单日金额分布定标；
+      净申赎金额 = 当日份额变动 × 单位净值；沪市份额次日才披露，末端未披露日、份额折算日留空；「分组合并」为同一标的指数多只ETF按日相加。
     </div>
   </div>
-  <div class="note">
-    说明：格内数值为当日净申赎金额（亿元），红色=净申购（资金流入），绿色=净赎回（资金流出），颜色深浅按该标的自身的单日金额分布定标；
-    净申赎金额 = 当日份额变动 × 单位净值；沪市份额次日才披露，末端未披露日、份额折算日留空；「分组合并」为同一标的指数多只ETF按日相加。
+  <div id="rank-view" class="hidden">
+    <div class="rank-wrap">
+      <div class="rank-title" id="rank-title"></div>
+      <table class="rank-table" id="rank-table"></table>
+    </div>
+    <div class="note">
+      说明：表格统计各标的在选定年份 1–12 月的月度净申赎金额合计（亿元），红色=净申购（资金流入），绿色=净赎回（资金流出），颜色深浅按当月各标的绝对值相对大小定标；
+      点击表头月份或「全年合计」可切换排序；点击标的名称可跳转至该标的日历视图。
+    </div>
   </div>
 </div>
 
@@ -247,6 +275,9 @@ let currentEntity = null;
 let currentYear = null;
 let currentCategory = '__ALL__';
 let currentKind = 'group';
+let currentView = 'calendar'; // 'calendar' | 'rank'
+let rankSortCol = 'total';    // 'total' | 1..12
+let rankSortAsc = false;
 
 function amtColor(v, scale) {
   if (v === null || v === undefined || isNaN(v)) return 'transparent';
@@ -340,6 +371,17 @@ function statRow(label, vals, cls) {
 }
 
 function renderAll() {
+  if (currentView === 'rank') {
+    document.getElementById('calendar-view').classList.add('hidden');
+    document.getElementById('rank-view').classList.remove('hidden');
+    document.getElementById('entity-bar').classList.add('hidden');
+    renderRankView();
+    return;
+  }
+  document.getElementById('calendar-view').classList.remove('hidden');
+  document.getElementById('rank-view').classList.add('hidden');
+  document.getElementById('entity-bar').classList.remove('hidden');
+
   const entity = DATA.entities.find(e => e.id === currentEntity);
   if (!entity) return;
   const years = Object.keys(entity.years).sort().reverse();
@@ -372,6 +414,132 @@ function renderAll() {
     body + '</tbody>';
 }
 
+function renderRankView() {
+  const list = DATA.entities.filter(e =>
+    e.kind === currentKind && (currentCategory === '__ALL__' || e.category === currentCategory)
+  );
+  const yearSet = new Set();
+  list.forEach(e => Object.keys(e.years).forEach(y => yearSet.add(y)));
+  const years = Array.from(yearSet).sort().reverse();
+  if (!years.length) {
+    document.getElementById('year-group').innerHTML = '';
+    document.getElementById('rank-title').textContent = '当前口径/分类下没有数据';
+    document.getElementById('rank-table').innerHTML = '';
+    return;
+  }
+  if (!currentYear || !years.includes(currentYear)) currentYear = years[0];
+
+  const yearGroup = document.getElementById('year-group');
+  yearGroup.innerHTML = years.map(y => `<button class="year-btn ${y === currentYear ? 'active' : ''}" data-year="${y}">${y}</button>`).join('');
+  yearGroup.querySelectorAll('.year-btn').forEach(btn => {
+    btn.addEventListener('click', function () { currentYear = this.dataset.year; renderAll(); });
+  });
+
+  const rows = list.map(e => {
+    const daily = e.years[currentYear] || {};
+    const months = {};
+    let total = null;
+    for (let m = 1; m <= 12; m++) {
+      const prefix = `${currentYear}-${String(m).padStart(2, '0')}-`;
+      const vals = Object.entries(daily).filter(([d]) => d.startsWith(prefix)).map(([, v]) => v);
+      if (vals.length) {
+        const s = sum(vals);
+        months[m] = s;
+        total = (total === null ? 0 : total) + s;
+      } else {
+        months[m] = null;
+      }
+    }
+    const code = e.kind === 'group' ? e.id.replace(/^G:/, '') : e.id;
+    const shortName = e.kind === 'group' ? e.name : e.name.replace(/\([^)]*\)$/, '');
+    return { entity: e, code, shortName, months, total };
+  });
+
+  const getSortVal = r => rankSortCol === 'total' ? r.total : r.months[rankSortCol];
+  rows.sort((a, b) => {
+    const va = getSortVal(a), vb = getSortVal(b);
+    if (va === null && vb === null) return 0;
+    if (va === null) return 1;
+    if (vb === null) return -1;
+    return rankSortAsc ? va - vb : vb - va;
+  });
+
+  const colStats = col => {
+    const vals = rows.map(r => col === 'total' ? r.total : r.months[col]).filter(v => v !== null);
+    if (!vals.length) return { pos: 0, neg: 0, avg: null, spread: null, maxAbs: 1 };
+    const pos = vals.filter(v => v > 0).length;
+    const neg = vals.filter(v => v < 0).length;
+    const avg = sum(vals) / vals.length;
+    const spread = Math.max(...vals) - Math.min(...vals);
+    const maxAbs = Math.max(...vals.map(v => Math.abs(v)), 1e-4);
+    return { pos, neg, avg, spread, maxAbs };
+  };
+
+  const catLabel = currentCategory === '__ALL__' ? '全部分类' : currentCategory;
+  const kindLabel = currentKind === 'group' ? '分组合并' : '单只ETF';
+  document.getElementById('rank-title').textContent =
+    `${catLabel} - ${currentYear}年 月度净申赎排名看板（${kindLabel} · 单位：亿元）`;
+
+  const sortArrow = col => rankSortCol === col ? (rankSortAsc ? ' ▲' : ' ▼') : '';
+  const monthStats = {};
+  let thHtml = '<thead><tr><th>排名</th><th>代码</th><th>名称</th><th>分类</th>';
+  for (let m = 1; m <= 12; m++) {
+    const st = colStats(m);
+    monthStats[m] = st;
+    const cls = 'sortable' + (rankSortCol === m ? ' sorted' : '');
+    const sub = st.avg === null
+      ? '<div class="rank-sub">—</div>'
+      : `<div class="rank-sub">↑${st.pos} ↓${st.neg}<br>均${fmtAmt(st.avg)}<br>差${st.spread.toFixed(2)}</div>`;
+    thHtml += `<th class="${cls}" data-sort="${m}">${m}月${sortArrow(m)}${sub}</th>`;
+  }
+  const totSt = colStats('total');
+  const totCls = 'sortable' + (rankSortCol === 'total' ? ' sorted' : '');
+  const totSub = totSt.avg === null
+    ? '<div class="rank-sub">—</div>'
+    : `<div class="rank-sub">↑${totSt.pos} ↓${totSt.neg}<br>均${fmtAmt(totSt.avg)}<br>差${totSt.spread.toFixed(2)}</div>`;
+  thHtml += `<th class="${totCls}" data-sort="total">全年合计${sortArrow('total')}${totSub}</th></tr></thead>`;
+
+  const cellHtml = (v, maxAbs, bold) => {
+    if (v === null) return '<td style="color:#9ca3af;">—</td>';
+    const bg = amtColor(v, maxAbs);
+    const w = bold ? 'font-weight:bold;' : '';
+    return `<td style="background:${bg};color:#111827;${w}">${fmtAmt(v)}</td>`;
+  };
+
+  let tbHtml = '<tbody>';
+  rows.forEach((r, idx) => {
+    const rankColor = idx === 0 ? '#d97706' : (idx === 1 ? '#ea580c' : (idx === 2 ? '#ca8a04' : '#4b5563'));
+    tbHtml += `<tr>
+      <td style="font-weight:bold;color:${rankColor};">${idx + 1}</td>
+      <td>${r.code}</td>
+      <td><span class="rank-name" data-id="${r.entity.id.replace(/"/g, '&quot;')}">${r.shortName}</span></td>
+      <td>${r.entity.category}</td>`;
+    for (let m = 1; m <= 12; m++) tbHtml += cellHtml(r.months[m], monthStats[m].maxAbs, false);
+    tbHtml += cellHtml(r.total, totSt.maxAbs, true) + '</tr>';
+  });
+  tbHtml += '</tbody>';
+
+  const tbl = document.getElementById('rank-table');
+  tbl.innerHTML = thHtml + tbHtml;
+  tbl.querySelectorAll('th.sortable').forEach(th => {
+    th.addEventListener('click', function () {
+      const col = this.dataset.sort === 'total' ? 'total' : parseInt(this.dataset.sort, 10);
+      if (rankSortCol === col) rankSortAsc = !rankSortAsc;
+      else { rankSortCol = col; rankSortAsc = false; }
+      renderRankView();
+    });
+  });
+  tbl.querySelectorAll('.rank-name').forEach(sp => {
+    sp.addEventListener('click', function () {
+      currentView = 'calendar';
+      const rb = document.getElementById('btn-rank-view');
+      rb.classList.remove('active');
+      rb.textContent = '📊 月度净申赎排名';
+      setEntity(this.dataset.id);
+    });
+  });
+}
+
 function applyFilter() {
   document.querySelectorAll('.kind-btn').forEach(b => b.classList.toggle('active', b.dataset.kind === currentKind));
   document.querySelectorAll('.category-btn').forEach(b => b.classList.toggle('active', b.dataset.category === currentCategory));
@@ -386,9 +554,11 @@ function applyFilter() {
     document.getElementById('calendar-grid').innerHTML = '';
     document.getElementById('month-table').innerHTML = '';
     document.getElementById('year-group').innerHTML = '';
+    if (currentView === 'rank') renderAll();
     return;
   }
   if (!visible.some(b => b.dataset.id === currentEntity)) setEntity(visible[0].dataset.id);
+  else if (currentView === 'rank') renderAll();
 }
 
 function setEntity(id) {
@@ -403,6 +573,14 @@ document.addEventListener('DOMContentLoaded', function () {
   document.querySelectorAll('.category-btn').forEach(btn => btn.addEventListener('click', function () { currentCategory = this.dataset.category; applyFilter(); }));
   document.querySelectorAll('.entity-btn').forEach(btn => btn.addEventListener('click', function () { setEntity(this.dataset.id); }));
   applyFilter();
+
+  const btnRank = document.getElementById('btn-rank-view');
+  btnRank.addEventListener('click', function () {
+    currentView = currentView === 'calendar' ? 'rank' : 'calendar';
+    this.classList.toggle('active', currentView === 'rank');
+    this.textContent = currentView === 'rank' ? '📅 返回日历视图' : '📊 月度净申赎排名';
+    renderAll();
+  });
 
   const btnScreenshot = document.getElementById('btn-screenshot');
   btnScreenshot.addEventListener('click', function () {
