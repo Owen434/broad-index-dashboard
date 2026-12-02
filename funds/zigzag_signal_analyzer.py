@@ -72,12 +72,23 @@ def _apply_factors(nav, factors, events, code, fund_name):
     return adj, events
 
 
-def _adjust_by_growth(nav, growth, code, fund_name, jump_threshold):
+def _is_unchanged_cum(cum, i, prev, cur, ro):
+    """若累计净值与单位净值同比例变动，说明未发生拆分或分红。"""
+    if cum is None or pd.isna(cum.iloc[i]) or pd.isna(cum.iloc[i - 1]):
+        return False
+    c_prev, c_cur = float(cum.iloc[i - 1]), float(cum.iloc[i])
+    return c_prev > 0 and c_cur > 0 and abs((c_cur / c_prev) / ro - 1.0) <= 0.002
+
+
+def _adjust_by_growth(nav, growth, code, fund_name, jump_threshold, cum=None):
     """核心思路：净值的实际涨跌幅本来就该等于数据源给的日增长率。
 
     两者吻合 → 这一天没有任何除权动作，原样保留；
     两者对不上 → 说明当天发生了拆分/份额折算/分红，用日增长率还原真实涨跌，
     并把该日之前的历史净值整体缩放（后复权，最新净值保持不变）。
+
+    例外保护：新基金建仓期周频披露或长假/停牌等非连续交易日（间隔 > 3 天）时，
+    数据源常在日增长率列填 0.00 占位；此时不能把真实的多日涨跌抹平。
     """
     vals = nav.values.astype(float)
     g = growth.values.astype(float)
@@ -90,6 +101,20 @@ def _adjust_by_growth(nav, growth, code, fund_name, jump_threshold):
         if prev > 0 and cur > 0 and np.isfinite(g[i]):
             ro = cur / prev            # 净值实际比值
             rt = 1.0 + g[i]            # 日增长率给出的真实比值
+            gap_days = (nav.index[i] - nav.index[i - 1]).days
+            is_zero_placeholder = abs(g[i]) < 1e-6
+            # 1) 累计净值与单位净值同比例变动，且日增长率为 0 占位 → 真实波动，非除权
+            if is_zero_placeholder and _is_unchanged_cum(cum, i, prev, cur, ro):
+                factors[i - 1] = f
+                continue
+            # 2) 间隔 > 3 天（长假/周频净值/停牌）且日增长率为 0 占位，未达显著折算幅度 → 跳过
+            # 3) 日增长率为 0 占位且净值向上涨（未超拆分阈值），分红只会使净值相对下跌，不可能是分红除权
+            if is_zero_placeholder and (
+                (gap_days > 3 and abs(ro - 1.0) <= max(jump_threshold, 0.30))
+                or (1.0 < ro <= 1.0 + jump_threshold)
+            ):
+                factors[i - 1] = f
+                continue
             if rt > 0 and abs(ro / rt - 1.0) > GROWTH_MATCH_TOL:
                 f *= ro / rt
                 events.append({
@@ -128,10 +153,12 @@ def _adjust_by_jump(nav, cum, code, fund_name, jump_threshold):
             if DIV_MIN_AMOUNT < d < prev * 0.6:
                 div = d
 
+        gap_days = (nav.index[i] - nav.index[i - 1]).days
+        eff_jump = max(jump_threshold, 0.30) if gap_days > 3 else jump_threshold
         kind, rt = None, None
-        if abs(ro - 1.0) > jump_threshold:
+        if abs(ro - 1.0) > eff_jump and not _is_unchanged_cum(cum, i, prev, cur, ro):
             kind, rt = '拆分/份额折算', 1.0     # 默认认为当日真实涨跌 0%
-            if div is not None and abs((cur + div) / prev - 1.0) <= jump_threshold:
+            if div is not None and abs((cur + div) / prev - 1.0) <= eff_jump:
                 kind, rt = '大比例分红', (cur + div) / prev
         elif DIVIDEND_ADJUST and div is not None:
             kind, rt = '分红除权', (cur + div) / prev
@@ -164,7 +191,9 @@ def _adjust_by_jump_only(nav, code, fund_name, jump_threshold):
         prev, cur = vals[i - 1], vals[i]
         if prev > 0 and cur > 0:
             ro = cur / prev
-            if abs(ro - 1.0) > jump_threshold:
+            gap_days = (nav.index[i] - nav.index[i - 1]).days
+            eff_jump = max(jump_threshold, 0.30) if gap_days > 3 else jump_threshold
+            if abs(ro - 1.0) > eff_jump:
                 f *= ro
                 events.append({'date': nav.index[i].strftime('%Y-%m-%d'),
                                'kind': '拆分/份额折算', 'from': round(prev, 4),
@@ -200,6 +229,12 @@ def build_adjusted_nav(fund_data, code='', fund_name='', mode=NAV_ADJUST_MODE,
             if adj.notna().all() and (adj > 0).all():
                 return adj * (nav.iloc[-1] / adj.iloc[-1]), []
 
+    cum = None
+    if '累计净值' in fund_data.columns:
+        cum = _to_num(fund_data['累计净值'])
+        cum.index = fund_data['日期']
+        cum = cum.reindex(nav.index)
+
     # 优先级 2：用日增长率做逐日校验（最可靠，能自动区分“真实暴跌”和“除权跳空”）
     if mode == 'auto':
         for col in ('日增长率', '日增长率(%)', '日涨幅', '涨跌幅'):
@@ -208,7 +243,7 @@ def build_adjusted_nav(fund_data, code='', fund_name='', mode=NAV_ADJUST_MODE,
                 g.index = fund_data['日期']
                 g = g.reindex(nav.index) / 100.0
                 if g.iloc[1:].notna().mean() > 0.9:
-                    adj, events = _adjust_by_growth(nav, g, code, fund_name, jump_threshold)
+                    adj, events = _adjust_by_growth(nav, g, code, fund_name, jump_threshold, cum=cum)
                     _log_events(code, fund_name, events, '日增长率校验')
                     return adj, events
 
@@ -216,11 +251,6 @@ def build_adjusted_nav(fund_data, code='', fund_name='', mode=NAV_ADJUST_MODE,
         return nav, []
 
     # 优先级 3：只有单位净值（+累计净值）时的兜底方案
-    cum = None
-    if '累计净值' in fund_data.columns:
-        cum = _to_num(fund_data['累计净值'])
-        cum.index = fund_data['日期']
-        cum = cum.reindex(nav.index)
     adj, events = _adjust_by_jump(nav, cum, code, fund_name, jump_threshold)
     _log_events(code, fund_name, events, '跳空检测')
     return adj, events
