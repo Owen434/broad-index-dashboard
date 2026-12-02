@@ -1433,10 +1433,9 @@ function render(){
 
 /* ---------- 宽基ETF日度净流入热力表 ----------
    随"视图"按钮联动: 同类合并 -> 每个宽基分组一列; 单只 ETF -> 每只宽基 ETF 一列。
-   固定取最近 BC_DAYS 个有数据的交易日(≈一个月), 列按窗口内合计净流入从大到小排;
+   取最近一年有数据的交易日, 列按窗口内合计净流入从大到小排, 行按日期分页展示;
    红=净申购 / 绿=净赎回, 颜色深浅按"当列"窗口内最大绝对值归一。 */
-const BC_DAYS = 20;
-const BC_PAGE_SIZE = 8;
+const BC_PAGE_SIZE = 20;
 let BC_PAGE = 0;
 const bcOk = v => v !== null && v !== undefined && !isNaN(v);
 
@@ -1461,7 +1460,7 @@ function renderBroadTable(){
   const tb = document.getElementById('bcTable');
   const foot = document.getElementById('bcFoot');
   document.getElementById('bcTitle').textContent =
-    '最近一个月 · ' + (isG ? '各类宽基ETF' : '各只宽基ETF') +
+    '最近一年 · ' + (isG ? '各类宽基ETF' : '各只宽基ETF') +
     '日度净流入（亿元，红=净申购 / 绿=净赎回，颜色深浅按当列相对大小）';
 
   let end = -1;
@@ -1472,7 +1471,9 @@ function renderBroadTable(){
     foot.style.display = 'none';
     return;
   }
-  const i0 = Math.max(0, end - BC_DAYS + 1);
+  const d0 = new Date(DT[end].getTime());
+  d0.setUTCFullYear(d0.getUTCFullYear() - 1);
+  const i0 = idxOf(ymd(d0), 1);
   const idx = [];
   for (let i = end; i >= i0; i--) idx.push(i);
 
@@ -1484,21 +1485,22 @@ function renderBroadTable(){
   });
   cols.sort((a, b) => b.sum - a.sum);
 
-  const pages = Math.max(1, Math.ceil(cols.length / BC_PAGE_SIZE));
+  const pages = Math.max(1, Math.ceil(idx.length / BC_PAGE_SIZE));
   BC_PAGE = Math.max(0, Math.min(BC_PAGE, pages - 1));
   const start = BC_PAGE * BC_PAGE_SIZE;
-  const pageCols = cols.slice(start, start + BC_PAGE_SIZE);
+  const pageIdx = idx.slice(start, start + BC_PAGE_SIZE);
 
-  const total = idx.map(i => {
+  const totalAll = idx.map(i => {
     let s = 0, n = 0;
     cols.forEach(c => { const v = c.it.amount[i]; if (bcOk(v)){ s += v; n++; } });
     return n ? s : null;
   });
+  const total = totalAll.slice(start, start + BC_PAGE_SIZE);
   const maxAbs = arr => arr.reduce((m, v) => bcOk(v) ? Math.max(m, Math.abs(v)) : m, 0);
-  const mTotal = maxAbs(total);
-  const mCol = pageCols.map(c => maxAbs(idx.map(i => c.it.amount[i])));
+  const mTotal = maxAbs(totalAll);
+  const mCol = cols.map(c => maxAbs(idx.map(i => c.it.amount[i])));
 
-  const head = '<thead><tr><th>日期</th><th>合计</th>' + pageCols.map(c => {
+  const head = '<thead><tr><th>日期</th><th>合计</th>' + cols.map(c => {
     const label = isG ? c.it.group : c.it.name.replace(/^\d+\s*/, '');
     return '<th title="' + c.it.name + '">' + label +
            (isG ? '' : '<br><span class="bcCode">' + c.k + '</span>') + '</th>';
@@ -1507,15 +1509,15 @@ function renderBroadTable(){
   const cellHtml = (v, m, nd) => bcOk(v)
     ? '<td style="' + bcShade(v, m) + '">' + bcFmt(v, nd) + '</td>'
     : '<td class="bcNa">—</td>';
-  const body = '<tbody>' + idx.map((i, r) =>
+  const body = '<tbody>' + pageIdx.map((i, r) =>
     '<tr><td>' + X[i] + '</td>' + cellHtml(total[r], mTotal, 1) +
-    pageCols.map((c, j) => cellHtml(c.it.amount[i], mCol[j], 2)).join('') + '</tr>'
+    cols.map((c, j) => cellHtml(c.it.amount[i], mCol[j], 2)).join('') + '</tr>'
   ).join('') + '</tbody>';
   tb.innerHTML = head + body;
 
   foot.style.display = '';
   document.getElementById('bcSummary').textContent =
-    `${cols.length ? start + 1 : 0}–${Math.min(start + BC_PAGE_SIZE, cols.length)} / ${cols.length} ${isG ? '个合并标的' : '只ETF'} · 最近 ${idx.length} 个交易日`;
+    `${idx.length ? start + 1 : 0}–${Math.min(start + BC_PAGE_SIZE, idx.length)} / ${idx.length} 个交易日（${X[idx[idx.length - 1]]} ~ ${X[idx[0]]}）`;
   document.getElementById('bcPage').textContent = `${BC_PAGE + 1} / ${pages}`;
   document.getElementById('bcPrev').disabled = BC_PAGE <= 0;
   document.getElementById('bcNext').disabled = BC_PAGE >= pages - 1;
