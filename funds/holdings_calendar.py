@@ -493,8 +493,8 @@ function renderAll() {
     monthEntries.push({ label: `${m}月`, vals });
   }
   document.getElementById('month-table').innerHTML =
-    '<thead><tr><th>月份</th><th>交易天数</th><th>上涨天数</th><th>下跌天数</th><th>上涨概率</th><th>平均涨跌幅</th></tr></thead><tbody>' +
-    buildStatsRows(monthEntries) + '</tbody>';
+    '<thead><tr><th>月份</th><th>交易天数</th><th>上涨天数</th><th>下跌天数</th><th>上涨概率</th><th>平均涨跌幅</th><th>累计涨幅</th></tr></thead><tbody>' +
+    buildStatsRows(monthEntries, true) + '</tbody>';
 
   renderStreakDist(daily);
 }
@@ -535,7 +535,9 @@ function buildRankingBoard(category, year) {
       const vals = Object.entries(daily).filter(([d]) => d.startsWith(prefix)).map(([, v]) => v);
       perMonth[m] = vals.length ? (vals.reduce((acc, r) => acc * (1 + r / 100), 1) - 1) * 100 : null;
     });
-    return { id: e.id, name: e.name, category: e.category, perMonth };
+    const allVals = Object.values(daily).filter(v => Number.isFinite(v));
+    const cum = allVals.length ? (allVals.reduce((acc, r) => acc * (1 + r / 100), 1) - 1) * 100 : null;
+    return { id: e.id, name: e.name, category: e.category, perMonth, cum };
   });
 
   rows.sort((a, b) => {
@@ -556,11 +558,20 @@ function buildRankingBoard(category, year) {
     monthStats[m] = { up, down, avg, range };
   });
 
+  const cumVals = rows.map(r => r.cum).filter(v => v !== null && v !== undefined);
+  const cumStats = {
+    up: cumVals.filter(v => v > 0).length,
+    down: cumVals.filter(v => v < 0).length,
+    avg: cumVals.length ? cumVals.reduce((a, b) => a + b, 0) / cumVals.length : 0,
+    range: cumVals.length ? Math.max(...cumVals) - Math.min(...cumVals) : 0,
+  };
+
   const thead = '<tr><th>排名</th><th>基金代码</th><th>基金名称</th><th>类型</th>' +
     months.map(m => {
       const st = monthStats[m];
       return `<th>${m}月<div class="rank-month-sub">↑${st.up} ↓${st.down}<br>均${fmtPct(st.avg)}<br>差${st.range.toFixed(2)}%</div></th>`;
-    }).join('') + '</tr>';
+    }).join('') +
+    `<th>累计涨幅<div class="rank-month-sub">↑${cumStats.up} ↓${cumStats.down}<br>均${fmtPct(cumStats.avg)}<br>差${cumStats.range.toFixed(2)}%</div></th></tr>`;
 
   const tbody = rows.map((r, idx) => {
     const cells = months.map(m => {
@@ -568,8 +579,11 @@ function buildRankingBoard(category, year) {
       if (v === null || v === undefined) return '<td class="rank-na">-</td>';
       return `<td style="background:${monthColor(v)};">${fmtPct(v)}</td>`;
     }).join('');
+    const cumCell = (r.cum === null || r.cum === undefined)
+      ? '<td class="rank-na">-</td>'
+      : `<td style="background:${monthColor(r.cum)};font-weight:bold;">${fmtPct(r.cum)}</td>`;
     return `<tr><td class="rank-rank ${idx < 3 ? 'rank-top' : ''}">${idx + 1}</td><td>${r.id}</td>` +
-           `<td class="rank-name">${r.name}</td><td>${r.category}</td>${cells}</tr>`;
+           `<td class="rank-name">${r.name}</td><td>${r.category}</td>${cells}${cumCell}</tr>`;
   }).join('');
 
   return `<div class="rank-table-wrap"><table class="rank-table"><thead>${thead}</thead><tbody>${tbody}</tbody></table></div>`;
