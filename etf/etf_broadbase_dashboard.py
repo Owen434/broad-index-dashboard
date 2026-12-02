@@ -992,7 +992,7 @@ __PLOTLY__
   .pos{color:var(--up)} .neg{color:var(--down)}
   #note{color:var(--muted);font-size:12px;margin:10px 0 10px}
   #shotTip{color:var(--muted);font-size:12px}
-  #chart{background:var(--panel);border:1px solid var(--line);border-radius:8px;padding:6px;width:100%;min-width:0;overflow:hidden}
+  #chart{background:var(--panel);border:1px solid var(--line);border-radius:8px;padding:6px;width:100%;height:792px;min-width:0;overflow:hidden}
   .tablePanel{background:var(--panel);border:1px solid var(--line);border-radius:8px;overflow:hidden;margin-top:8px}
   .tableBar{display:flex;align-items:center;gap:10px;flex-wrap:wrap;padding:12px 14px;border-bottom:1px solid var(--line)}
   .tableBar select,.tableBar input{min-width:150px}
@@ -1876,14 +1876,18 @@ renderBroadTable();
 GD.on('plotly_relayout', onRelayout);
 
 let resizeTimer = null;
+let lastChartW = GD.clientWidth;
 const scheduleChartResize = () => {
+  const w = GD.clientWidth;
+  if (!w || w === lastChartW) return;
+  lastChartW = w;
   if (resizeTimer) cancelAnimationFrame(resizeTimer);
   resizeTimer = requestAnimationFrame(() => {
     if (GD && GD.data) Plotly.Plots.resize(GD);
   });
 };
 if (typeof ResizeObserver !== 'undefined') {
-  new ResizeObserver(scheduleChartResize).observe(GD);
+  new ResizeObserver(scheduleChartResize).observe(document.querySelector('.wrap'));
 }
 window.addEventListener('resize', scheduleChartResize);
 </script>
