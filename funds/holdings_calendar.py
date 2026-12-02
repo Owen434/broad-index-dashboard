@@ -282,7 +282,7 @@ function buildMonthCard(year, month, daily, streakByDate = new Map()) {
   </div>`;
 }
 
-function buildStatsRows(entries) {
+function buildStatsRows(entries, includeCum = false) {
   return entries.map(({ label, vals }) => {
     const total = vals.length;
     const up = vals.filter(v => v > 0).length;
@@ -290,8 +290,14 @@ function buildStatsRows(entries) {
     const upProb = total ? (up / total * 100).toFixed(1) + '%' : '0.0%';
     const avg = total ? vals.reduce((a, b) => a + b, 0) / total : 0;
     const avgColor = avg > 0 ? '#dc2626' : (avg < 0 ? '#16a34a' : '#374151');
+    let cumCell = '';
+    if (includeCum) {
+      const cum = total ? (vals.reduce((acc, r) => acc * (1 + r / 100), 1) - 1) * 100 : 0;
+      const cumColor = cum > 0 ? '#dc2626' : (cum < 0 ? '#16a34a' : '#374151');
+      cumCell = `<td style="color:${cumColor};font-weight:bold;">${total ? fmtPct(cum) : '0.00%'}</td>`;
+    }
     return `<tr><td>${label}</td><td>${total}</td><td>${up}</td><td>${down}</td><td>${upProb}</td>
-             <td style="color:${avgColor};font-weight:bold;">${total ? fmtPct(avg) : '0.00%'}</td></tr>`;
+             <td style="color:${avgColor};font-weight:bold;">${total ? fmtPct(avg) : '0.00%'}</td>${cumCell}</tr>`;
   }).join('');
 }
 
@@ -477,8 +483,8 @@ function renderAll() {
     weekdayEntries.push({ label: wdNames[wd], vals });
   }
   document.getElementById('weekday-table').innerHTML =
-    '<thead><tr><th>星期</th><th>交易天数</th><th>上涨天数</th><th>下跌天数</th><th>上涨概率</th><th>平均涨跌幅</th></tr></thead><tbody>' +
-    buildStatsRows(weekdayEntries) + '</tbody>';
+    '<thead><tr><th>星期</th><th>交易天数</th><th>上涨天数</th><th>下跌天数</th><th>上涨概率</th><th>平均涨跌幅</th><th>累计涨幅</th></tr></thead><tbody>' +
+    buildStatsRows(weekdayEntries, true) + '</tbody>';
 
   const monthEntries = [];
   for (let m = 1; m <= 12; m++) {
