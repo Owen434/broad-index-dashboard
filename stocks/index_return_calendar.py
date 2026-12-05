@@ -25,7 +25,7 @@ from concurrent.futures import ThreadPoolExecutor, as_completed
 warnings.filterwarnings('ignore')
 
 CORE_FILE = 'price_movement_patterns.py'
-YEARS_BACK = 2  # 展示今年 + 去年
+YEARS_BACK = None  # None 表示不限制年份，展示全部可用历史年份
 OUTPUT_FILE = 'index_return_calendar.html'
 
 
@@ -61,9 +61,12 @@ def fetch_index_returns(code):
 
 def build_entity(code, ret_series):
     name, _api_type, _symbol, _region, category = BROAD_INDICES[code]
-    latest_year = ret_series.index.max().year
+    all_years = sorted(int(y) for y in ret_series.index.year.unique())
+    if YEARS_BACK is not None:
+        latest_year = ret_series.index.max().year
+        all_years = [y for y in all_years if y >= latest_year - YEARS_BACK + 1]
     years = {}
-    for y in range(latest_year - YEARS_BACK + 1, latest_year + 1):
+    for y in all_years:
         sub = ret_series[ret_series.index.year == y]
         if sub.empty:
             continue
@@ -141,6 +144,18 @@ _HTML_TEMPLATE = r"""<!DOCTYPE html>
   .rank-rank.rank-top { color:#d97706; }
   .rank-na { color:#9ca3af; }
   .rank-empty { text-align:center; color:#6b7280; padding:30px 0; }
+  .year-select {
+    background:#fff; color:#374151; border:1px solid #d1d5db; padding:5px 10px;
+    margin:0 4px 8px 4px; border-radius:4px; font-size:12px; cursor:pointer;
+  }
+  #weekday-title { text-align:center; color:#4338ca; font-size:15px; margin:14px 0 10px 0; font-weight:bold; }
+  .weekday-section { background:#fff; border:1px solid #e5e7eb; border-radius:8px; padding:14px; margin-bottom:18px; box-shadow:0 1px 2px rgba(0,0,0,0.05); }
+  .weekday-section-header { display:flex; align-items:center; justify-content:space-between; flex-wrap:wrap; gap:8px; margin-bottom:8px; }
+  .weekday-section-title { color:#2563eb; font-size:14px; font-weight:bold; }
+  .weekday-sub { color:#6b7280; font-size:11px; margin-bottom:10px; }
+  .wd-cell-main { font-weight:bold; }
+  .wd-cell-sub { font-size:10px; color:#4b5563; line-height:1.35; margin-top:2px; }
+  .wd-summary-row td { border-top:2px solid #9ca3af; font-weight:bold; background:#f9fafb; }
 </style>
 </head>
 <body>
@@ -164,6 +179,7 @@ _HTML_TEMPLATE = r"""<!DOCTYPE html>
     <span class="group-label" style="margin-left:14px;">视图：</span>
     <button class="view-btn active" data-view="calendar">日历视图</button>
     <button class="view-btn" data-view="ranking">月度排名看板</button>
+    <button class="view-btn" data-view="weekday">星期对比看板</button>
   </div>
   <button id="btn-screenshot" class="screenshot-btn">📷 保存截图</button>
 </div>
@@ -190,6 +206,36 @@ _HTML_TEMPLATE = r"""<!DOCTYPE html>
     <div id="ranking-title"></div>
     <div id="ranking-board"></div>
   </div>
+  <div id="weekday-view" class="hidden">
+    <div id="weekday-title"></div>
+    <div class="weekday-section">
+      <div class="weekday-section-header">
+        <span class="weekday-section-title" id="wd-cross-entity-title"></span>
+        <div class="btn-group" style="margin:0;">
+          <span class="group-label">指标：</span>
+          <button class="wd-metric-btn active" data-metric="winRate">上涨概率</button>
+          <button class="wd-metric-btn" data-metric="cum">累计涨幅</button>
+          <button class="wd-metric-btn" data-metric="avg">平均涨跌幅</button>
+        </div>
+      </div>
+      <div class="weekday-sub" id="wd-cross-entity-sub"></div>
+      <div id="wd-cross-entity-board"></div>
+    </div>
+    <div class="weekday-section">
+      <div class="weekday-section-header">
+        <span class="weekday-section-title" id="wd-cross-year-title"></span>
+        <div class="btn-group" style="margin:0;">
+          <span class="group-label">指标：</span>
+          <button class="wd-year-metric-btn active" data-metric="both">综合(胜率/累计)</button>
+          <button class="wd-year-metric-btn" data-metric="winRate">上涨概率</button>
+          <button class="wd-year-metric-btn" data-metric="cum">累计涨幅</button>
+          <button class="wd-year-metric-btn" data-metric="avg">平均涨跌幅</button>
+        </div>
+      </div>
+      <div class="weekday-sub" id="wd-cross-year-sub"></div>
+      <div id="wd-cross-year-board"></div>
+    </div>
+  </div>
 </div>
 
 <script src="https://cdnjs.cloudflare.com/ajax/libs/html2canvas/1.4.1/html2canvas.min.js"></script>
@@ -199,6 +245,8 @@ let currentEntity = null;
 let currentYear = null;
 let currentCategory = '__ALL__';
 let currentView = 'calendar';
+let currentWeekdayEntityMetric = 'winRate';
+let currentWeekdayYearMetric = 'both';
 
 function pctColor(v) {
   if (v === null || v === undefined || isNaN(v)) return 'transparent';
@@ -445,17 +493,39 @@ function renderStreakDist(daily) {
 
 window.addEventListener('resize', () => { if (window._lastStreakDaily) renderStreakDist(window._lastStreakDaily); });
 
+function getPoolYears(category) {
+  const pool = DATA.entities.filter(e => category === '__ALL__' || e.category === category);
+  return Array.from(new Set(pool.flatMap(e => Object.keys(e.years)))).sort().reverse();
+}
+
+function renderYearControls(years) {
+  const yearGroup = document.getElementById('year-group');
+  if (!years.length) { yearGroup.innerHTML = ''; return; }
+  if (!currentYear || !years.includes(currentYear)) currentYear = years[0];
+  const btnYears = years.length <= 8 ? years : years.slice(0, 5);
+  const btnsHtml = btnYears.map(y => `<button class="year-btn ${y === currentYear ? 'active' : ''}" data-year="${y}">${y}</button>`).join('');
+  const selectHtml = `<select id="year-select" class="year-select" aria-label="选择年份">` +
+    years.map(y => `<option value="${y}" ${y === currentYear ? 'selected' : ''}>${y}年</option>`).join('') +
+    `</select>`;
+  yearGroup.innerHTML = btnsHtml + selectHtml;
+  const onYearChange = y => {
+    currentYear = y;
+    if (currentView === 'calendar') renderAll();
+    else if (currentView === 'ranking') renderRanking();
+    else if (currentView === 'weekday') renderWeekdayView();
+  };
+  yearGroup.querySelectorAll('.year-btn').forEach(btn => {
+    btn.addEventListener('click', function () { onYearChange(this.dataset.year); });
+  });
+  const sel = document.getElementById('year-select');
+  if (sel) sel.addEventListener('change', function () { onYearChange(this.value); });
+}
+
 function renderAll() {
   const entity = DATA.entities.find(e => e.id === currentEntity);
   if (!entity) return;
   const years = Object.keys(entity.years).sort().reverse();
-  if (!currentYear || !entity.years[currentYear]) currentYear = years[0];
-
-  const yearGroup = document.getElementById('year-group');
-  yearGroup.innerHTML = years.map(y => `<button class="year-btn ${y === currentYear ? 'active' : ''}" data-year="${y}">${y}</button>`).join('');
-  yearGroup.querySelectorAll('.year-btn').forEach(btn => {
-    btn.addEventListener('click', function () { currentYear = this.dataset.year; renderAll(); if (currentView === 'ranking') renderRanking(); });
-  });
+  renderYearControls(years);
 
   document.getElementById('entity-title').textContent = `${entity.name}（${entity.category}） - ${currentYear}年 收益日历`;
 
@@ -498,8 +568,12 @@ function setCategory(cat) {
   document.querySelectorAll('.category-btn').forEach(b => b.classList.toggle('active', b.dataset.category === cat));
   document.querySelectorAll('.entity-btn').forEach(b => b.classList.toggle('hidden', !(cat === '__ALL__' || b.dataset.category === cat)));
   const visible = Array.from(document.querySelectorAll('.entity-btn:not(.hidden)'));
-  if (visible.length && !visible.some(b => b.dataset.id === currentEntity)) setEntity(visible[0].dataset.id);
+  if (visible.length && !visible.some(b => b.dataset.id === currentEntity)) {
+    setEntity(visible[0].dataset.id);
+    return;
+  }
   if (currentView === 'ranking') renderRanking();
+  else if (currentView === 'weekday') renderWeekdayView();
 }
 
 // ==================== 月度收益排名看板 ====================
@@ -585,11 +659,143 @@ function buildRankingBoard(category, year) {
 }
 
 function renderRanking() {
-  const years = Array.from(new Set(DATA.entities.flatMap(e => Object.keys(e.years)))).sort().reverse();
-  if (!currentYear || !years.includes(currentYear)) currentYear = years[0];
+  const years = getPoolYears(currentCategory);
+  renderYearControls(years);
   const label = currentCategory === '__ALL__' ? '全部分类' : currentCategory;
   document.getElementById('ranking-title').textContent = `${label} - ${currentYear}年 月度收益排名看板`;
   document.getElementById('ranking-board').innerHTML = buildRankingBoard(currentCategory, currentYear);
+}
+
+// ==================== 星期对比看板 ====================
+const WD_ROWS = [
+  { key: 1, label: '星期一' },
+  { key: 2, label: '星期二' },
+  { key: 3, label: '星期三' },
+  { key: 4, label: '星期四' },
+  { key: 5, label: '星期五' },
+  { key: 'all', label: '全年汇总' },
+];
+
+function winRateColor(p) {
+  if (p === null || p === undefined || isNaN(p)) return 'transparent';
+  const strength = Math.min(Math.abs(p - 50) / 25.0, 1.0);
+  const alpha = (0.12 + strength * 0.60).toFixed(2);
+  if (p > 50) return `rgba(239, 68, 68, ${alpha})`;
+  if (p < 50) return `rgba(34, 197, 94, ${alpha})`;
+  return '#fafafa';
+}
+
+function calcWeekdayStats(daily) {
+  const buckets = { 1: [], 2: [], 3: [], 4: [], 5: [], all: [] };
+  const dates = [];
+  Object.entries(daily || {}).forEach(([d, v]) => {
+    if (!Number.isFinite(v)) return;
+    dates.push(d);
+    buckets.all.push(v);
+    const jsWd = new Date(d + 'T00:00:00').getDay();
+    const iso = jsWd === 0 ? 7 : jsWd;
+    if (buckets[iso]) buckets[iso].push(v);
+  });
+  dates.sort();
+  const summarize = vals => {
+    const total = vals.length;
+    if (!total) return { total: 0, up: 0, down: 0, winRate: null, avg: null, cum: null };
+    const up = vals.filter(v => v > 0).length;
+    const down = vals.filter(v => v < 0).length;
+    const winRate = up / total * 100;
+    const avg = vals.reduce((a, b) => a + b, 0) / total;
+    const cum = (vals.reduce((acc, r) => acc * (1 + r / 100), 1) - 1) * 100;
+    return { total, up, down, winRate, avg, cum };
+  };
+  const stats = {};
+  Object.keys(buckets).forEach(k => { stats[k] = summarize(buckets[k]); });
+  const span = dates.length ? `${dates[0].slice(5)}~${dates[dates.length - 1].slice(5)}` : '-';
+  return { stats, span };
+}
+
+function formatWdCell(st, metric, tipPrefix) {
+  if (!st || !st.total) return '<td class="rank-na">-</td>';
+  const tip = `${tipPrefix}｜交易${st.total}天（涨${st.up} 跌${st.down}）｜胜率${st.winRate.toFixed(1)}%｜累计${fmtPct(st.cum)}｜平均${fmtPct(st.avg)}`;
+  if (metric === 'winRate') {
+    return `<td title="${tip}" style="background:${winRateColor(st.winRate)};font-weight:bold;">${st.winRate.toFixed(1)}%</td>`;
+  }
+  if (metric === 'cum') {
+    return `<td title="${tip}" style="background:${monthColor(st.cum)};font-weight:bold;">${fmtPct(st.cum)}</td>`;
+  }
+  if (metric === 'avg') {
+    return `<td title="${tip}" style="background:${pctColor(st.avg * 3)};font-weight:bold;">${fmtPct(st.avg)}</td>`;
+  }
+  return `<td title="${tip}" style="background:${monthColor(st.cum)};"><div class="wd-cell-main">胜率 ${st.winRate.toFixed(1)}%</div><div class="wd-cell-sub">累计 ${fmtPct(st.cum)}<br>均 ${fmtPct(st.avg)} (${st.up}/${st.total})</div></td>`;
+}
+
+function renderWeekdayCrossEntity(category, year) {
+  const label = category === '__ALL__' ? '全部分类' : category;
+  document.getElementById('wd-cross-entity-title').textContent = `一、同年份不同标的星期对比（${label} - ${year}年）`;
+  document.getElementById('wd-cross-entity-sub').textContent =
+    '第一列为星期（周一至周五及全年汇总），第二列起为同期有数据的标的；支持切换上涨概率 / 累计涨幅 / 平均涨跌幅，悬停查看样本日期与完整统计。';
+
+  const pool = DATA.entities.filter(e => (category === '__ALL__' || e.category === category) && e.years[year]);
+  const board = document.getElementById('wd-cross-entity-board');
+  if (!pool.length) {
+    board.innerHTML = '<div class="rank-empty">当前分类/年份下没有数据</div>';
+    return;
+  }
+
+  const parsed = pool.map(e => ({ entity: e, ...calcWeekdayStats(e.years[year]) }));
+  const thead = '<tr><th>星期</th>' + parsed.map(({ entity, stats, span }) =>
+    `<th>${entity.name}<div class="rank-month-sub">${entity.id}<br>${span} (${stats.all.total}天)</div></th>`
+  ).join('') + '</tr>';
+
+  const tbody = WD_ROWS.map(r => {
+    const cells = parsed.map(({ entity, stats }) =>
+      formatWdCell(stats[r.key], currentWeekdayEntityMetric, `${entity.name}(${year}年 ${r.label})`)
+    ).join('');
+    return `<tr class="${r.key === 'all' ? 'wd-summary-row' : ''}"><td><strong>${r.label}</strong></td>${cells}</tr>`;
+  }).join('');
+
+  board.innerHTML = `<div class="rank-table-wrap"><table class="rank-table"><thead>${thead}</thead><tbody>${tbody}</tbody></table></div>`;
+}
+
+function renderWeekdayCrossYear(entity) {
+  const board = document.getElementById('wd-cross-year-board');
+  if (!entity) {
+    document.getElementById('wd-cross-year-title').textContent = '二、单标的历年星期对比';
+    board.innerHTML = '<div class="rank-empty">暂无标的数据</div>';
+    return;
+  }
+  const years = Object.keys(entity.years).sort().reverse();
+  document.getElementById('wd-cross-year-title').textContent = `二、${entity.name}（${entity.id}）- 历年星期表现对比（共 ${years.length} 年）`;
+  document.getElementById('wd-cross-year-sub').textContent =
+    '对比该标的在不同年份下各星期的上涨概率、累计涨幅与平均涨跌幅；点击上方标的按钮可切换目标。';
+
+  if (!years.length) {
+    board.innerHTML = '<div class="rank-empty">该标的暂无年份数据</div>';
+    return;
+  }
+
+  const parsed = years.map(y => ({ year: y, ...calcWeekdayStats(entity.years[y]) }));
+  const thead = '<tr><th>星期</th>' + parsed.map(({ year, stats, span }) =>
+    `<th>${year}年<div class="rank-month-sub">${span}<br>(${stats.all.total}天)</div></th>`
+  ).join('') + '</tr>';
+
+  const tbody = WD_ROWS.map(r => {
+    const cells = parsed.map(({ year, stats }) =>
+      formatWdCell(stats[r.key], currentWeekdayYearMetric, `${entity.name}(${year}年 ${r.label})`)
+    ).join('');
+    return `<tr class="${r.key === 'all' ? 'wd-summary-row' : ''}"><td><strong>${r.label}</strong></td>${cells}</tr>`;
+  }).join('');
+
+  board.innerHTML = `<div class="rank-table-wrap"><table class="rank-table"><thead>${thead}</thead><tbody>${tbody}</tbody></table></div>`;
+}
+
+function renderWeekdayView() {
+  const years = getPoolYears(currentCategory);
+  renderYearControls(years);
+  const label = currentCategory === '__ALL__' ? '全部分类' : currentCategory;
+  document.getElementById('weekday-title').textContent = `${label} - 星期多维对比看板`;
+  renderWeekdayCrossEntity(currentCategory, currentYear);
+  const entity = DATA.entities.find(e => e.id === currentEntity);
+  renderWeekdayCrossYear(entity);
 }
 
 function setView(view) {
@@ -597,21 +803,36 @@ function setView(view) {
   document.querySelectorAll('.view-btn').forEach(b => b.classList.toggle('active', b.dataset.view === view));
   document.getElementById('calendar-view').classList.toggle('hidden', view !== 'calendar');
   document.getElementById('ranking-view').classList.toggle('hidden', view !== 'ranking');
-  document.getElementById('entity-bar').classList.toggle('hidden', view !== 'calendar');
-  if (view === 'ranking') renderRanking();
+  document.getElementById('weekday-view').classList.toggle('hidden', view !== 'weekday');
+  document.getElementById('entity-bar').classList.toggle('hidden', view === 'ranking');
+  if (view === 'calendar') renderAll();
+  else if (view === 'ranking') renderRanking();
+  else if (view === 'weekday') renderWeekdayView();
 }
 
 function setEntity(id) {
   currentEntity = id;
-  currentYear = null;
   document.querySelectorAll('.entity-btn').forEach(b => b.classList.toggle('active', b.dataset.id === id));
-  renderAll();
+  if (currentView === 'weekday') renderWeekdayView();
+  else if (currentView === 'ranking') renderRanking();
+  else renderAll();
 }
 
 document.addEventListener('DOMContentLoaded', function () {
   document.querySelectorAll('.category-btn').forEach(btn => btn.addEventListener('click', function () { setCategory(this.dataset.category); }));
   document.querySelectorAll('.entity-btn').forEach(btn => btn.addEventListener('click', function () { setEntity(this.dataset.id); }));
   document.querySelectorAll('.view-btn').forEach(btn => btn.addEventListener('click', function () { setView(this.dataset.view); }));
+  document.querySelectorAll('.wd-metric-btn').forEach(btn => btn.addEventListener('click', function () {
+    currentWeekdayEntityMetric = this.dataset.metric;
+    document.querySelectorAll('.wd-metric-btn').forEach(b => b.classList.toggle('active', b.dataset.metric === currentWeekdayEntityMetric));
+    renderWeekdayCrossEntity(currentCategory, currentYear);
+  }));
+  document.querySelectorAll('.wd-year-metric-btn').forEach(btn => btn.addEventListener('click', function () {
+    currentWeekdayYearMetric = this.dataset.metric;
+    document.querySelectorAll('.wd-year-metric-btn').forEach(b => b.classList.toggle('active', b.dataset.metric === currentWeekdayYearMetric));
+    const entity = DATA.entities.find(e => e.id === currentEntity);
+    renderWeekdayCrossYear(entity);
+  }));
   if (DATA.entities.length) setEntity(DATA.entities[0].id);
 
   const btnScreenshot = document.getElementById('btn-screenshot');
