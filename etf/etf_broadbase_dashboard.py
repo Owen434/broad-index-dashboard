@@ -1020,6 +1020,34 @@ __PLOTLY__
   .bcTable th:nth-child(2),.bcTable td:nth-child(2){text-align:right}
   .bcTable .bcCode{font-weight:400;color:var(--muted);font-size:11px}
   .bcTable td.bcNa{color:var(--muted)}
+  /* ---------- 全标的份额对比(3列小图网格) ---------- */
+  .sharePanel{background:var(--panel);border:1px solid var(--line);border-radius:12px;padding:14px;margin-top:12px}
+  .shareHead{display:flex;align-items:center;justify-content:space-between;flex-wrap:wrap;gap:10px;padding-bottom:12px;border-bottom:1px solid var(--line)}
+  .shareTitle{font-size:13.5px;font-weight:650;color:var(--ink)}
+  .shareSub{color:var(--muted);font-size:12px;margin-left:8px;font-weight:400}
+  .shareCtrls{display:flex;align-items:center;gap:10px;flex-wrap:wrap}
+  .shareCtrls select{min-width:130px}
+  .shareGrid{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:12px;margin-top:12px}
+  .shareCard{border:1px solid var(--line);border-radius:8px;padding:10px 12px 8px;background:#fff;cursor:pointer;
+             transition:border-color .15s,box-shadow .15s;min-width:0;display:flex;flex-direction:column;gap:5px}
+  .shareCard:hover{border-color:#b6c6d8;box-shadow:0 2px 8px rgba(28,36,48,.06)}
+  .shareCard.active{border-color:var(--accent);box-shadow:0 0 0 1px var(--accent)}
+  .scTop{display:flex;align-items:flex-start;justify-content:space-between;gap:8px}
+  .scNameWrap{min-width:0;flex:1}
+  .scName{font-size:13px;font-weight:620;color:var(--ink);line-height:1.3;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+  .scMeta{font-size:11px;color:var(--muted);margin-top:1px;display:flex;align-items:center;gap:6px}
+  .scTag{display:inline-block;padding:0 5px;border-radius:4px;background:#f2f4f7;color:#586575;font-size:10.5px;line-height:1.5}
+  .scVal{font-size:15px;font-weight:650;font-variant-numeric:tabular-nums;white-space:nowrap;text-align:right}
+  .scUnit{font-size:11px;font-weight:400;color:var(--muted);margin-left:2px}
+  .scMid{display:flex;align-items:center;justify-content:space-between;gap:8px;font-size:11.5px;font-variant-numeric:tabular-nums;color:var(--muted)}
+  .scSvgWrap{position:relative;width:100%;height:76px;background:#fafbfc;border-radius:6px;overflow:hidden}
+  .scSvg{width:100%;height:76px;display:block}
+  .scEmpty{height:76px;display:flex;align-items:center;justify-content:center;color:var(--muted);font-size:12px;background:#fafbfc;border-radius:6px}
+  .scHover{position:absolute;top:3px;right:5px;background:rgba(255,255,255,.94);border:1px solid var(--line);
+           border-radius:4px;padding:1px 6px;font-size:11px;font-variant-numeric:tabular-nums;color:var(--ink);pointer-events:none;display:none}
+  .scRange{display:flex;justify-content:space-between;font-size:10.5px;color:#8a94a0;font-variant-numeric:tabular-nums}
+  @media (max-width:1024px){ .shareGrid{grid-template-columns:repeat(2,minmax(0,1fr))} }
+  @media (max-width:680px){ .shareGrid{grid-template-columns:1fr} }
   footer{color:var(--muted);font-size:11px;margin-top:14px;line-height:1.7}
   @media (max-width:720px){ select{min-width:200px} .wrap{padding:12px 8px 30px} }
 </style>
@@ -1084,6 +1112,32 @@ __PLOTLY__
         <button class="btn" id="bcNext">下一页</button>
       </div>
     </div>
+  </div>
+
+  <div class="sharePanel" id="sharePanel">
+    <div class="shareHead">
+      <div>
+        <span class="shareTitle" id="shareTitle">全标的份额对比（亿份）</span>
+        <span class="shareSub" id="shareSub"></span>
+      </div>
+      <div class="shareCtrls">
+        <div class="grp" id="shareGroupGrp">
+          <span class="lab">分组</span>
+          <select id="shareGroupFilter" aria-label="份额对比分组筛选"></select>
+        </div>
+        <div class="grp">
+          <span class="lab">排序</span>
+          <select id="shareSort" aria-label="份额对比排序">
+            <option value="default">默认顺序</option>
+            <option value="latest_desc">最新份额 ↓</option>
+            <option value="diff_desc">区间增量 ↓</option>
+            <option value="pct_desc">区间增幅 ↓</option>
+            <option value="pct_asc">区间减幅 ↓</option>
+          </select>
+        </div>
+      </div>
+    </div>
+    <div class="shareGrid" id="shareGrid"></div>
   </div>
 
   <div class="sect">每日申赎明细</div>
@@ -1429,6 +1483,7 @@ function render(){
                {responsive:true, displaylogo:false,
                 modeBarButtonsToRemove:['lasso2d','select2d','autoScale2d']});
   renderFlowTable(item);
+  renderShareCompare();
 }
 
 /* ---------- 宽基ETF日度净流入热力表 ----------
@@ -1529,6 +1584,176 @@ document.getElementById('bcPrev').addEventListener('click', () => {
 document.getElementById('bcNext').addEventListener('click', () => {
   BC_PAGE++; renderBroadTable();
 });
+
+/* ---------- 全标的份额对比(3列小图网格) ---------- */
+function fillShareGroupFilter(){
+  const sel = document.getElementById('shareGroupFilter');
+  const prev = sel.value || 'all';
+  const groups = [];
+  const seen = new Set();
+  DATA.etfOrder.forEach(c => {
+    const g = DATA.items[c].group;
+    if (!seen.has(g)){ seen.add(g); groups.push(g); }
+  });
+  sel.innerHTML = '<option value="all">全部标的</option><option value="broad">仅宽基</option>' +
+    groups.map(g => `<option value="${g}">${g}</option>`).join('');
+  sel.value = (prev === 'all' || prev === 'broad' || seen.has(prev)) ? prev : 'all';
+}
+
+function buildShareSvg(pts, minV, maxV, i0, i1){
+  if (!pts.length) return '<div class="scEmpty">暂无份额数据</div>';
+  const W = 320, H = 76, padX = 2, padTop = 6, padBot = 6;
+  const xSpan = Math.max(1, i1 - i0);
+  const vSpan = maxV - minV;
+  const xy = pts.map(p => {
+    const x = i1 === i0 ? W / 2 : padX + ((p.i - i0) / xSpan) * (W - padX * 2);
+    const y = vSpan > 0
+      ? (H - padBot) - ((p.v - minV) / vSpan) * (H - padTop - padBot)
+      : H / 2;
+    return [x.toFixed(1), y.toFixed(1)];
+  });
+  const lineD = xy.map((p, idx) => (idx ? 'L' : 'M') + p[0] + ',' + p[1]).join(' ');
+  const areaD = lineD + ` L${xy[xy.length - 1][0]},${H} L${xy[0][0]},${H} Z`;
+  const midY = (H / 2).toFixed(1);
+  return `<svg class="scSvg" viewBox="0 0 ${W} ${H}" preserveAspectRatio="none">` +
+    `<line x1="0" y1="${midY}" x2="${W}" y2="${midY}" stroke="#edf0f3" stroke-width="1" stroke-dasharray="3,3" vector-effect="non-scaling-stroke"/>` +
+    `<path d="${areaD}" fill="rgba(125,91,166,0.16)"/>` +
+    `<path d="${lineD}" fill="none" stroke="#7d5ba6" stroke-width="1.6" vector-effect="non-scaling-stroke"/>` +
+    `</svg>`;
+}
+
+function renderShareCompare(){
+  const isG = MODE === 'group';
+  const curItem = DATA.items[KEY];
+  const xr = activeRange(curItem);
+  const i0 = idxOf(xr[0], 1), i1 = idxOf(xr[1], -1);
+
+  const grpWrap = document.getElementById('shareGroupGrp');
+  grpWrap.style.display = isG ? 'none' : '';
+  const grpFilter = document.getElementById('shareGroupFilter').value || 'all';
+  const sortMode = document.getElementById('shareSort').value || 'default';
+
+  let keys = isG ? DATA.groupOrder : DATA.etfOrder;
+  if (!isG){
+    if (grpFilter === 'broad'){
+      const broadSet = new Set(DATA.broadEtfs || []);
+      keys = keys.filter(k => broadSet.has(k));
+    } else if (grpFilter !== 'all'){
+      keys = keys.filter(k => DATA.items[k].group === grpFilter);
+    }
+  }
+
+  const cards = keys.map((k, ord) => {
+    const it = DATA.items[k];
+    const pts = [];
+    let minV = Infinity, maxV = -Infinity;
+    for (let i = i0; i <= i1; i++){
+      const v = it.shares[i];
+      if (v === null || v === undefined || isNaN(v)) continue;
+      pts.push({i, v});
+      if (v < minV) minV = v;
+      if (v > maxV) maxV = v;
+    }
+    const firstV = pts.length ? pts[0].v : null;
+    const lastV = pts.length ? pts[pts.length - 1].v : null;
+    const diff = (firstV !== null && lastV !== null) ? (lastV - firstV) : null;
+    const pct = (diff !== null && firstV > 0) ? (diff / firstV * 100) : null;
+    return {k, ord, it, pts, minV, maxV, firstV, lastV, diff, pct};
+  });
+
+  const cmpNum = (a, b, desc) => {
+    const av = a === null ? -Infinity : a;
+    const bv = b === null ? -Infinity : b;
+    if (a === null && b === null) return 0;
+    if (a === null) return 1;
+    if (b === null) return -1;
+    return desc ? (bv - av) : (av - bv);
+  };
+  if (sortMode === 'latest_desc') cards.sort((a, b) => cmpNum(a.lastV, b.lastV, true) || a.ord - b.ord);
+  else if (sortMode === 'diff_desc') cards.sort((a, b) => cmpNum(a.diff, b.diff, true) || a.ord - b.ord);
+  else if (sortMode === 'pct_desc') cards.sort((a, b) => cmpNum(a.pct, b.pct, true) || a.ord - b.ord);
+  else if (sortMode === 'pct_asc') cards.sort((a, b) => cmpNum(a.pct, b.pct, false) || a.ord - b.ord);
+
+  document.getElementById('shareTitle').textContent =
+    (isG ? '全同类合并标的份额对比（亿份）' : '全标的份额对比（亿份）');
+  document.getElementById('shareSub').textContent =
+    `${X[i0]} ~ ${X[i1]} · 共 ${cards.length} 个标的 · 点击卡片切换主图`;
+
+  const grid = document.getElementById('shareGrid');
+  if (!cards.length){
+    grid.innerHTML = '<div class="scEmpty" style="grid-column:1/-1">没有符合条件的标的</div>';
+    return;
+  }
+
+  grid.innerHTML = cards.map(c => {
+    const title = isG ? c.it.name : c.it.name.replace(/^\d+\s*/, '');
+    const meta = isG
+      ? `<span class="scTag">${c.it.group}</span>`
+      : `<span>${c.k}</span><span class="scTag">${c.it.group}</span>`;
+    const latestStr = c.lastV === null ? '—' : `${fmt(c.lastV, 2)}<span class="scUnit">亿份</span>`;
+    const diffStr = c.diff === null ? '—' : `${c.diff >= 0 ? '+' : ''}${fmt(c.diff, 2)} 亿份`;
+    const pctStr = c.pct === null ? '' : ` (${c.pct >= 0 ? '+' : ''}${fmt(c.pct, 2)}%)`;
+    const rangeStr = (c.firstV !== null && c.lastV !== null) ? `${fmt(c.firstV, 2)} → ${fmt(c.lastV, 2)}` : '—';
+    const minMaxLeft = c.pts.length ? `低 ${fmt(c.minV, 2)}` : '';
+    const minMaxRight = c.pts.length ? `高 ${fmt(c.maxV, 2)}` : '';
+    const cls = c.k === KEY ? 'shareCard active' : 'shareCard';
+    return `<div class="${cls}" data-key="${c.k}" data-i0="${i0}" data-i1="${i1}">` +
+      `<div class="scTop">` +
+        `<div class="scNameWrap"><div class="scName" title="${c.it.name}">${title}</div><div class="scMeta">${meta}</div></div>` +
+        `<div class="scVal">${latestStr}</div>` +
+      `</div>` +
+      `<div class="scMid">` +
+        `<span class="${sign(c.diff)}">区间 ${diffStr}${pctStr}</span>` +
+        `<span>${rangeStr}</span>` +
+      `</div>` +
+      `<div class="scSvgWrap">${buildShareSvg(c.pts, c.minV, c.maxV, i0, i1)}<div class="scHover"></div></div>` +
+      `<div class="scRange"><span>${minMaxLeft}</span><span>${minMaxRight}</span></div>` +
+    `</div>`;
+  }).join('');
+}
+
+document.getElementById('shareGroupFilter').addEventListener('change', renderShareCompare);
+document.getElementById('shareSort').addEventListener('change', renderShareCompare);
+document.getElementById('shareGrid').addEventListener('click', e => {
+  const card = e.target.closest('.shareCard');
+  if (!card) return;
+  const k = card.dataset.key;
+  if (!k || !DATA.items[k]) return;
+  KEY = k;
+  SEL.value = k;
+  render();
+});
+document.getElementById('shareGrid').addEventListener('mousemove', e => {
+  const wrap = e.target.closest('.scSvgWrap');
+  if (!wrap) return;
+  const card = wrap.closest('.shareCard');
+  const tip = wrap.querySelector('.scHover');
+  if (!card || !tip) return;
+  const it = DATA.items[card.dataset.key];
+  if (!it) return;
+  const i0 = Number(card.dataset.i0), i1 = Number(card.dataset.i1);
+  const rect = wrap.getBoundingClientRect();
+  const ratio = Math.max(0, Math.min(1, (e.clientX - rect.left) / Math.max(1, rect.width)));
+  let idx = i0 + Math.round(ratio * (i1 - i0));
+  if (it.shares[idx] === null || it.shares[idx] === undefined){
+    let best = -1, bestD = Infinity;
+    for (let d = 1; d <= 15; d++){
+      if (idx - d >= i0 && it.shares[idx - d] !== null && it.shares[idx - d] !== undefined){ best = idx - d; bestD = d; break; }
+      if (idx + d <= i1 && it.shares[idx + d] !== null && it.shares[idx + d] !== undefined){ best = idx + d; bestD = d; break; }
+    }
+    if (best < 0){ tip.style.display = 'none'; return; }
+    idx = best;
+  }
+  tip.textContent = `${X[idx]} · ${fmt(it.shares[idx], 2)} 亿份`;
+  tip.style.display = 'block';
+});
+document.getElementById('shareGrid').addEventListener('mouseleave', e => {
+  const wrap = e.target.closest('.scSvgWrap');
+  if (wrap){
+    const tip = wrap.querySelector('.scHover');
+    if (tip) tip.style.display = 'none';
+  }
+}, true);
 
 /* ---------- 每日申赎表 ---------- */
 let TABLE_PAGE = 0;
@@ -1656,6 +1881,7 @@ function onRelayout(ev){
   syncPickers([X[i0], X[i1]]);
   renderRangeStats(DATA.items[KEY], i0, i1);
   renderFlowTable(DATA.items[KEY]);
+  renderShareCompare();
 
   const up = {};
   const set = (k, v) => { if (v) up[k] = v; };
@@ -1873,6 +2099,7 @@ document.getElementById('btnCopy').addEventListener('click', e => {
 });
 
 fillSelect();
+fillShareGroupFilter();
 render();
 renderBroadTable();
 GD.on('plotly_relayout', onRelayout);
