@@ -205,10 +205,11 @@ jobs:
           find docs \
             -maxdepth 1 \
             -type f \
-            -name "*.html" \
+            \( -name "*.html" -o -name "daily_summary.*" \) \
             -exec cp {} /tmp/generated_docs/ \;
 
           cp README.md /tmp/generated_README.md
+
 
       - name: Sync remote safely
         run: |
