@@ -51,6 +51,21 @@
 
     * { box-sizing: border-box; margin: 0; padding: 0; }
 
+    @property --border-angle {
+      syntax: "<angle>";
+      inherits: false;
+      initial-value: 0deg;
+    }
+
+    @keyframes borderSpin {
+      to { --border-angle: 360deg; }
+    }
+
+    @keyframes pulseDot {
+      0%, 100% { transform: scale(1); opacity: 0.9; box-shadow: 0 0 0 0 rgba(16, 185, 129, 0.55); }
+      50% { transform: scale(1.15); opacity: 1; box-shadow: 0 0 0 6px rgba(16, 185, 129, 0); }
+    }
+
     body {
       font-family: var(--font-sans);
       background-color: var(--bg-base);
@@ -187,6 +202,30 @@
       overflow: hidden;
     }
 
+    .hero::before {
+      content: "";
+      position: absolute;
+      inset: 0;
+      padding: 1.5px;
+      border-radius: inherit;
+      background: conic-gradient(
+        from var(--border-angle),
+        transparent 0deg,
+        transparent 220deg,
+        rgba(56, 189, 248, 0.75) 275deg,
+        rgba(129, 140, 248, 0.85) 315deg,
+        rgba(16, 185, 129, 0.75) 345deg,
+        transparent 360deg
+      );
+      -webkit-mask: linear-gradient(#fff 0 0) content-box, linear-gradient(#fff 0 0);
+      -webkit-mask-composite: xor;
+      mask: linear-gradient(#fff 0 0) content-box, linear-gradient(#fff 0 0);
+      mask-composite: exclude;
+      animation: borderSpin 7s linear infinite;
+      pointer-events: none;
+      z-index: 2;
+    }
+
     .hero::after {
       content: "";
       position: absolute;
@@ -194,8 +233,8 @@
       left: 0;
       right: 0;
       height: 2px;
-      background: linear-gradient(90deg, var(--accent), var(--accent-2), var(--emerald));
-      opacity: 0.85;
+      background: linear-gradient(90deg, transparent, var(--accent), var(--accent-2), var(--emerald), transparent);
+      opacity: 0.7;
     }
 
     .hero-top {
@@ -234,7 +273,15 @@
       border-radius: var(--radius-md);
       background: var(--bg-elevated);
       border: 1px solid var(--border-subtle);
-      min-width: 112px;
+      min-width: 118px;
+      position: relative;
+      transition: transform 0.25s ease, border-color 0.25s ease, box-shadow 0.25s ease;
+    }
+
+    .stat-pill:hover {
+      transform: translateY(-2px);
+      border-color: var(--border-strong);
+      box-shadow: 0 8px 20px -8px var(--accent-glow);
     }
 
     .stat-pill .label {
@@ -242,6 +289,23 @@
       color: var(--text-muted);
       text-transform: uppercase;
       letter-spacing: 0.04em;
+      display: flex;
+      align-items: center;
+      gap: 6px;
+    }
+
+    .live-dot {
+      width: 7px;
+      height: 7px;
+      border-radius: 50%;
+      background: var(--text-muted);
+      display: inline-block;
+      transition: background-color 0.3s ease;
+    }
+
+    .live-dot.synced {
+      background: var(--emerald);
+      animation: pulseDot 2.4s ease-in-out infinite;
     }
 
     .stat-pill .value {
@@ -488,6 +552,7 @@
     }
 
     .card {
+      position: relative;
       display: flex;
       flex-direction: column;
       background: var(--bg-surface);
@@ -497,13 +562,81 @@
       backdrop-filter: blur(14px);
       -webkit-backdrop-filter: blur(14px);
       box-shadow: var(--shadow-card);
-      transition: transform 0.25s ease, border-color 0.25s ease, box-shadow 0.25s ease;
+      transition: transform 0.28s cubic-bezier(0.22, 1, 0.36, 1), border-color 0.28s ease, box-shadow 0.28s ease;
+    }
+
+    /* Flowing neon border light around each card */
+    .card::before {
+      content: "";
+      position: absolute;
+      inset: 0;
+      padding: 1.5px;
+      border-radius: inherit;
+      background: conic-gradient(
+        from var(--border-angle),
+        transparent 0deg,
+        transparent 210deg,
+        rgba(56, 189, 248, 0.65) 270deg,
+        rgba(129, 140, 248, 0.85) 315deg,
+        rgba(16, 185, 129, 0.65) 348deg,
+        transparent 360deg
+      );
+      -webkit-mask: linear-gradient(#fff 0 0) content-box, linear-gradient(#fff 0 0);
+      -webkit-mask-composite: xor;
+      mask: linear-gradient(#fff 0 0) content-box, linear-gradient(#fff 0 0);
+      mask-composite: exclude;
+      animation: borderSpin 6s linear infinite;
+      animation-delay: var(--flow-delay, 0s);
+      opacity: 0.42;
+      transition: opacity 0.3s ease;
+      pointer-events: none;
+      z-index: 4;
+    }
+
+    /* Mouse-tracking spotlight inside card */
+    .card::after {
+      content: "";
+      position: absolute;
+      inset: 0;
+      border-radius: inherit;
+      background: radial-gradient(
+        380px circle at var(--mx, 50%) var(--my, 50%),
+        rgba(56, 189, 248, 0.14),
+        rgba(129, 140, 248, 0.06) 40%,
+        transparent 70%
+      );
+      opacity: 0;
+      transition: opacity 0.3s ease;
+      pointer-events: none;
+      z-index: 3;
+    }
+
+    html[data-theme="light"] .card::before {
+      opacity: 0.32;
     }
 
     .card:hover {
-      transform: translateY(-4px);
+      transform: translateY(-5px);
       border-color: var(--border-strong);
-      box-shadow: var(--shadow-hover);
+      box-shadow:
+        var(--shadow-hover),
+        0 0 26px -6px rgba(56, 189, 248, 0.28),
+        0 0 40px -12px rgba(129, 140, 248, 0.22);
+    }
+
+    .card:hover::before {
+      opacity: 1;
+      animation-duration: 2.8s;
+    }
+
+    .card:hover::after {
+      opacity: 1;
+    }
+
+    @media (prefers-reduced-motion: reduce) {
+      .hero::before, .card::before, .live-dot.synced {
+        animation: none !important;
+      }
     }
 
     .grid.list-view .card {
@@ -898,9 +1031,9 @@
             <div class="label">覆盖模块</div>
             <div class="value">5 大类</div>
           </div>
-          <div class="stat-pill">
-            <div class="label">数据更新</div>
-            <div class="value" id="stat-date" style="font-size: 14px; padding-top: 3px;">交易日自动</div>
+          <div class="stat-pill" id="stat-date-pill" title="正在同步最新数据日期...">
+            <div class="label"><span class="live-dot" id="live-dot"></span>数据更新</div>
+            <div class="value" id="stat-date" style="font-size: 14px; padding-top: 3px;">同步中...</div>
           </div>
         </div>
       </div>
@@ -1335,12 +1468,13 @@
       resultCountEl.textContent = `显示 ${filtered.length} / ${DASHBOARDS.length} 个看板`;
       emptyEl.classList.toggle("visible", filtered.length === 0);
 
-      gridEl.innerHTML = filtered.map(item => {
+      gridEl.innerHTML = filtered.map((item, idx) => {
         const isFav = favorites.includes(item.id);
         const fallbackSrc = RAW_IMG_BASE + encodeURIComponent(item.preview);
         const shortFile = item.url.split("/").pop();
+        const flowDelay = `-${((idx % 6) * 0.9).toFixed(1)}s`;
         return `
-          <article class="card">
+          <article class="card" style="--flow-delay: ${flowDelay};">
             <div class="card-preview" onclick="openLightbox('${item.id}')">
               <img
                 src="${item.preview}"
@@ -1447,28 +1581,102 @@
     });
     bttBtn.addEventListener("click", () => window.scrollTo({ top: 0, behavior: "smooth" }));
 
-    // Try loading daily_summary.json if hosted alongside docs/
-    fetch("./daily_summary.json")
-      .then(r => r.ok ? r.json() : null)
-      .then(data => {
-        if (!data) return;
-        const dateStr = data.date || data.updated_at || data.trade_date;
+    // Mouse-tracking spotlight on cards
+    gridEl.addEventListener("mousemove", (e) => {
+      const card = e.target.closest(".card");
+      if (!card) return;
+      const rect = card.getBoundingClientRect();
+      card.style.setProperty("--mx", `${e.clientX - rect.left}px`);
+      card.style.setProperty("--my", `${e.clientY - rect.top}px`);
+    });
+
+    // Auto-sync latest update date (daily_summary.json -> GitHub Pages -> Raw -> GitHub Commits API)
+    (async function syncLatestDate() {
+      const dateEl = document.getElementById("stat-date");
+      const pillEl = document.getElementById("stat-date-pill");
+      const dotEl = document.getElementById("live-dot");
+
+      const formatToCST = (raw) => {
+        const d = new Date(raw);
+        if (Number.isNaN(d.getTime())) return String(raw).slice(0, 10);
+        const parts = new Intl.DateTimeFormat("zh-CN", {
+          timeZone: "Asia/Shanghai",
+          year: "numeric",
+          month: "2-digit",
+          day: "2-digit"
+        }).formatToParts(d);
+        const get = (t) => parts.find(p => p.type === t)?.value || "";
+        return `${get("year")}-${get("month")}-${get("day")}`;
+      };
+
+      const applySummary = (data) => {
+        if (!data || typeof data !== "object") return false;
+        const dateStr = data.date || data.updated_at || data.trade_date || data.update_time || data.last_updated || data.meta?.date;
         if (dateStr) {
-          document.getElementById("stat-date").textContent = String(dateStr).slice(0, 10);
+          dateEl.textContent = formatToCST(dateStr);
+          pillEl.title = `数据更新时间：${dateStr}`;
+          dotEl.classList.add("synced");
         }
         if (data.summary || data.headline) {
           document.getElementById("live-summary-text").textContent = `📡 最新速览：${data.summary || data.headline}`;
           document.getElementById("live-strip").classList.add("visible");
         }
-      })
-      .catch(() => { /* Standalone/offline mode: silently ignore */ });
+        return Boolean(dateStr);
+      };
 
-    // Subtle animated quantitative wave/grid canvas background
+      const summaryUrls = [
+        "./daily_summary.json",
+        "https://owen434.github.io/broad-index-dashboard/daily_summary.json",
+        "https://raw.githubusercontent.com/Owen434/broad-index-dashboard/main/docs/daily_summary.json"
+      ];
+
+      for (const url of summaryUrls) {
+        if (url.startsWith("./") && location.protocol === "file:") continue;
+        try {
+          const res = await fetch(`${url}?_=${Date.now()}`, { cache: "no-store" });
+          if (res.ok) {
+            const data = await res.json();
+            if (applySummary(data)) return;
+          }
+        } catch (_) { /* try next source */ }
+      }
+
+      // Fallback: query latest commit timestamp from GitHub repository
+      try {
+        const res = await fetch("https://api.github.com/repos/Owen434/broad-index-dashboard/commits?per_page=1", {
+          cache: "no-store"
+        });
+        if (res.ok) {
+          const commits = await res.json();
+          const latest = Array.isArray(commits) ? commits[0] : null;
+          const commitDate = latest?.commit?.committer?.date || latest?.commit?.author?.date;
+          if (commitDate) {
+            dateEl.textContent = formatToCST(commitDate);
+            const msg = (latest.commit?.message || "").split("\n")[0];
+            pillEl.title = `仓库最近更新：${new Date(commitDate).toLocaleString("zh-CN")}\n${msg}`;
+            dotEl.classList.add("synced");
+            return;
+          }
+        }
+      } catch (_) { /* offline */ }
+
+      dateEl.textContent = "交易日自动";
+      pillEl.title = "当前处于离线或网络受限环境，无法拉取最新更新日期";
+    })();
+
+    // Subtle animated quantitative wave/grid canvas background with glowing data nodes
     (function initCanvas() {
       if (window.matchMedia("(prefers-reduced-motion: reduce)").matches) return;
       const canvas = document.getElementById("bg-canvas");
       const ctx = canvas.getContext("2d");
       let w, h, t = 0;
+
+      const nodes = Array.from({ length: 24 }, (_, i) => ({
+        xRatio: (i + 0.5) / 24,
+        waveIdx: i % 2,
+        r: 1.5 + (i % 3) * 0.8,
+        phase: i * 0.7
+      }));
 
       function resize() {
         w = canvas.width = window.innerWidth;
@@ -1476,6 +1684,10 @@
       }
       window.addEventListener("resize", resize);
       resize();
+
+      function waveY(wv, x) {
+        return wv.yOff + Math.sin(x * wv.freq + t * wv.speed * 60) * wv.amp + Math.cos(x * 0.002 - t * 0.5) * 14;
+      }
 
       function draw() {
         ctx.clearRect(0, 0, w, h);
@@ -1494,19 +1706,31 @@
 
         // Two gentle market-wave curves
         const waves = [
-          { amp: 28, freq: 0.004, speed: 0.012, yOff: h * 0.35, color: isDark ? "rgba(56, 189, 248, 0.09)" : "rgba(2, 132, 199, 0.08)" },
-          { amp: 22, freq: 0.0055, speed: -0.009, yOff: h * 0.68, color: isDark ? "rgba(129, 140, 248, 0.08)" : "rgba(79, 70, 229, 0.07)" }
+          { amp: 28, freq: 0.004, speed: 0.012, yOff: h * 0.35, color: isDark ? "rgba(56, 189, 248, 0.14)" : "rgba(2, 132, 199, 0.11)", glow: isDark ? "rgba(56, 189, 248, 0.55)" : "rgba(2, 132, 199, 0.4)" },
+          { amp: 22, freq: 0.0055, speed: -0.009, yOff: h * 0.68, color: isDark ? "rgba(129, 140, 248, 0.13)" : "rgba(79, 70, 229, 0.1)", glow: isDark ? "rgba(129, 140, 248, 0.5)" : "rgba(79, 70, 229, 0.35)" }
         ];
         waves.forEach(wv => {
           ctx.beginPath();
           ctx.strokeStyle = wv.color;
-          ctx.lineWidth = 1.5;
+          ctx.lineWidth = 1.6;
           for (let x = 0; x <= w; x += 12) {
-            const y = wv.yOff + Math.sin(x * wv.freq + t * wv.speed * 60) * wv.amp + Math.cos(x * 0.002 - t * 0.5) * 14;
+            const y = waveY(wv, x);
             if (x === 0) ctx.moveTo(x, y);
             else ctx.lineTo(x, y);
           }
           ctx.stroke();
+        });
+
+        // Glowing data nodes riding the waves
+        nodes.forEach(nd => {
+          const wv = waves[nd.waveIdx];
+          const x = ((nd.xRatio + t * 0.015 * (nd.waveIdx === 0 ? 1 : -0.7)) % 1 + 1) % 1 * w;
+          const y = waveY(wv, x);
+          const alpha = 0.35 + 0.35 * Math.sin(t * 2.2 + nd.phase);
+          ctx.beginPath();
+          ctx.arc(x, y, nd.r, 0, Math.PI * 2);
+          ctx.fillStyle = wv.glow.replace(/[\d.]+\)$/, `${alpha.toFixed(2)})`);
+          ctx.fill();
         });
 
         t += 0.016;
