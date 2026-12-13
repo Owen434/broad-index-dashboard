@@ -1025,7 +1025,7 @@
         <div class="hero-stats">
           <div class="stat-pill">
             <div class="label">看板总数</div>
-            <div class="value" id="stat-total">18</div>
+            <div class="value" id="stat-total">19</div>
           </div>
           <div class="stat-pill">
             <div class="label">覆盖模块</div>
@@ -1067,8 +1067,8 @@
     <section class="controls">
       <div class="controls-row">
         <div class="tabs" id="category-tabs">
-          <button class="tab-btn active" data-cat="all">全部 (18)</button>
-          <button class="tab-btn" data-cat="broad">① 宽基指数与ETF (9)</button>
+          <button class="tab-btn active" data-cat="all">全部 (19)</button>
+          <button class="tab-btn" data-cat="broad">① 宽基指数与ETF (10)</button>
           <button class="tab-btn" data-cat="fund">② 板块基金 (6)</button>
           <button class="tab-btn" data-cat="drawdown">③ 回撤回测 (1)</button>
           <button class="tab-btn" data-cat="futures">④ 股指期货 (1)</button>
@@ -1091,7 +1091,7 @@
         <button class="filter-chip" data-tag="matrix">🧮 指标/评分矩阵</button>
         <button class="filter-chip" data-tag="capital">💰 资金流/持仓</button>
         <button class="filter-chip" data-tag="fav">⭐ 仅看收藏</button>
-        <span id="result-count" style="margin-left: auto;">显示 18 / 18 个看板</span>
+        <span id="result-count" style="margin-left: auto;">显示 19 / 19 个看板</span>
       </div>
     </section>
 
@@ -1234,6 +1234,16 @@
         url: "https://owen434.github.io/broad-index-dashboard/board_anomaly.html",
         desc: "监测各板块短线放量/涨跌异动以及均线多头宽度比例，辅助判断局部过热与结构性机会。",
         tags: ["均线宽度", "异动监测"]
+      },
+      {
+        id: "board_ma_slope",
+        cat: "broad",
+        catLabel: "① 宽基指数",
+        title: "板块与全市场均线斜率分位",
+        preview: "板块与全市场均线斜率分位.png",
+        url: "https://owen434.github.io/broad-index-dashboard/board_ma_slope.html",
+        desc: "基于 MA5/10/20/30 日斜率，同时对比个股自身 120 日历史分位、全市场 5000+ 股票横截面分位与板块整体斜率走势。",
+        tags: ["均线斜率", "全市场分位", "mobile"]
       },
 
       // ② 板块基金
