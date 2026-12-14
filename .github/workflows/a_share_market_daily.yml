@@ -60,10 +60,13 @@ jobs:
       - name: Build board anomalies and MA20 breadth
         run: python stocks/board_anomaly.py
 
+      - name: Build board MA slope and percentiles
+        run: python stocks/board_ma_slope.py
+
       - name: Publish HTML to docs
         run: |
           mkdir -p docs
-          for page in a_share_market_dashboard board_rotation board_anomaly; do
+          for page in a_share_market_dashboard board_rotation board_anomaly board_ma_slope; do
             test -s "stocks/a_share_dashboard/$page.html"
             cp "stocks/a_share_dashboard/$page.html" "docs/$page.html"
           done
@@ -72,7 +75,7 @@ jobs:
         uses: stefanzweifel/git-auto-commit-action@v5
         with:
           commit_message: "chore: update A-share dashboards ${{ steps.dates.outputs.end }}"
-          file_pattern: "docs/a_share_market_dashboard.html docs/board_rotation.html docs/board_anomaly.html README.md"
+          file_pattern: "docs/a_share_market_dashboard.html docs/board_rotation.html docs/board_anomaly.html docs/board_ma_slope.html README.md"
           commit_user_name: github-actions[bot]
           commit_user_email: 41898282+github-actions[bot]@users.noreply.github.com
           commit_author: Owen434 <128884918+Owen434@users.noreply.github.com>
