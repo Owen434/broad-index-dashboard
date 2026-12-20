@@ -131,15 +131,6 @@ jobs:
             fund-index-cache-${{ steps.bjt.outputs.day }}-
             fund-index-cache-
 
-      - name: Restore valuation cache
-        uses: actions/cache@v4
-        with:
-          path: valuation/data
-          key: valuation-cache-${{ steps.bjt.outputs.day }}-${{ github.run_id }}
-          restore-keys: |
-            valuation-cache-${{ steps.bjt.outputs.day }}-
-            valuation-cache-
-
       - name: Restore ggcg cache
         uses: actions/cache@v4
         with:
@@ -192,8 +183,6 @@ jobs:
           run_python stocks stock_analysis_suite.py
 
           run_python stocks index_return_calendar.py
-
-          run_python valuation index_valuation_dashboard.py
 
           run_python stocks ggcg_report.py
 
