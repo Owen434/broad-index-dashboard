@@ -131,6 +131,24 @@ jobs:
             fund-index-cache-${{ steps.bjt.outputs.day }}-
             fund-index-cache-
 
+      - name: Restore valuation cache
+        uses: actions/cache@v4
+        with:
+          path: valuation/data
+          key: valuation-cache-${{ steps.bjt.outputs.day }}-${{ github.run_id }}
+          restore-keys: |
+            valuation-cache-${{ steps.bjt.outputs.day }}-
+            valuation-cache-
+
+      - name: Restore ggcg cache
+        uses: actions/cache@v4
+        with:
+          path: stocks/.cache/ggcg
+          key: ggcg-cache-${{ steps.bjt.outputs.day }}-${{ github.run_id }}
+          restore-keys: |
+            ggcg-cache-${{ steps.bjt.outputs.day }}-
+            ggcg-cache-
+
       # 不重试，任一脚本报错 → 立即终止，后续脚本不再执行，整个工作流失败。
       # 失败后请在 Actions 页面手动点击 Re-run 重试。
       - name: Run all data scripts
@@ -174,6 +192,10 @@ jobs:
           run_python stocks stock_analysis_suite.py
 
           run_python stocks index_return_calendar.py
+
+          run_python valuation index_valuation_dashboard.py
+
+          run_python stocks ggcg_report.py
 
           run_python futures cffex_net_position.py
 
