@@ -150,9 +150,14 @@ def write_cache_file(raw: pd.DataFrame, cache_path: Path) -> None:
 
 
 def load_raw_ggcg(cache_path: Path, force_refresh: bool = False, demo: bool = False,
-                  members: pd.DataFrame | None = None) -> tuple[pd.DataFrame, str]:
+                  members: pd.DataFrame | None = None, offline: bool = False) -> tuple[pd.DataFrame, str]:
     if demo:
         return build_demo_raw(members), "演示合成数据 (offline demo)"
+    if offline and cache_path.exists():
+        print(f"[缓存] 离线模式读取 {cache_path}")
+        raw = read_cache_file(cache_path)
+        mt = pd.Timestamp(cache_path.stat().st_mtime, unit="s").strftime("%Y-%m-%d %H:%M")
+        return raw, f"{mt} (本地缓存)"
 
     if force_refresh or not cache_path.exists():
         try:
@@ -193,9 +198,14 @@ def load_raw_ggcg(cache_path: Path, force_refresh: bool = False, demo: bool = Fa
 
 
 def load_raw_repurchase(cache_path: Path, force_refresh: bool = False, demo: bool = False,
-                        members: pd.DataFrame | None = None) -> tuple[pd.DataFrame, str]:
+                        members: pd.DataFrame | None = None, offline: bool = False) -> tuple[pd.DataFrame, str]:
     if demo:
         return build_demo_repurchase_raw(members), "演示合成数据 (offline demo)"
+    if offline and cache_path.exists():
+        print(f"[回购缓存] 离线模式读取 {cache_path}")
+        raw = read_cache_file(cache_path)
+        mt = pd.Timestamp(cache_path.stat().st_mtime, unit="s").strftime("%Y-%m-%d %H:%M")
+        return raw, f"{mt} (本地缓存)"
 
     try:
         import akshare as ak
@@ -552,10 +562,10 @@ HTML_TEMPLATE = r"""<!DOCTYPE html>
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
-<title>股东/高管增减持与板块联动统计</title>
+<title>股东增减持 &amp; 股份回购 · 板块联动看板</title>
 <script src="__PLOTLY_SRC__" onerror="this.onerror=null;this.src='https://cdn.plot.ly/plotly-2.35.2.min.js'"></script>
 <style>
-:root{--bg:#f6f7f9;--card:#fff;--fg:#1f2937;--mut:#6b7280;--bd:#e5e7eb;--pri:#2563eb;--red:#d93a3a;--green:#1f9d55;--tag:#eef2ff;--tagfg:#3730a3}
+:root{--bg:#f6f7f9;--card:#fff;--fg:#1f2937;--mut:#6b7280;--bd:#e5e7eb;--pri:#2563eb;--red:#d93a3a;--green:#1f9d55;--amber:#d97706;--tag:#eef2ff;--tagfg:#3730a3}
 @media(prefers-color-scheme:dark){:root{--bg:#0b1120;--card:#111827;--fg:#e5e7eb;--mut:#9ca3af;--bd:#1f2937;--tag:#1e293b;--tagfg:#93c5fd}}
 *{box-sizing:border-box}
 body{margin:0;background:var(--bg);color:var(--fg);font-family:-apple-system,BlinkMacSystemFont,"Microsoft YaHei","PingFang SC","Noto Sans CJK SC",sans-serif}
@@ -563,15 +573,22 @@ body{margin:0;background:var(--bg);color:var(--fg);font-family:-apple-system,Bli
 .top{display:flex;justify-content:space-between;align-items:flex-start;gap:12px;flex-wrap:wrap;margin-bottom:8px}
 h1{font-size:22px;margin:0 0 4px}
 .sub{color:var(--mut);font-size:12.5px;line-height:1.6}
-.bar{position:sticky;top:0;z-index:20;background:var(--bg);padding:10px 0;margin-bottom:8px;border-bottom:1px solid var(--bd)}
+.bar{position:sticky;top:0;z-index:20;background:var(--bg);padding:10px 0 8px;margin-bottom:10px;border-bottom:1px solid var(--bd)}
 .row{display:flex;gap:8px;flex-wrap:wrap;align-items:center}
 .row label{font-size:13px;color:var(--mut)}
+.bar-split{display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:10px;margin-top:8px}
 input,select,button{font:inherit;font-size:13px;padding:6px 10px;border:1px solid var(--bd);border-radius:6px;background:var(--card);color:var(--fg)}
 button{cursor:pointer}
 button:hover{border-color:var(--pri)}
 button.on{background:var(--pri);color:#fff;border-color:var(--pri)}
 button:disabled{opacity:.45;cursor:not-allowed}
-.kpis{display:grid;grid-template-columns:repeat(auto-fit,minmax(150px,1fr));gap:10px;margin:12px 0}
+.tabs{display:inline-flex;gap:4px;background:var(--card);border:1px solid var(--bd);border-radius:8px;padding:3px}
+.tabs button{border:none;background:transparent;padding:6px 14px;border-radius:6px;font-weight:600;color:var(--mut)}
+.tabs button:hover{color:var(--fg)}
+.tabs button.on{background:var(--pri);color:#fff}
+.pane{display:none}
+.pane.on{display:block}
+.kpis{display:grid;grid-template-columns:repeat(auto-fit,minmax(160px,1fr));gap:10px;margin:12px 0}
 .kpi,.card{background:var(--card);border:1px solid var(--bd);border-radius:10px}
 .kpi{padding:10px 14px}
 .kl{color:var(--mut);font-size:12px}
@@ -582,7 +599,7 @@ button:disabled{opacity:.45;cursor:not-allowed}
 @media(max-width:900px){.grid2{grid-template-columns:1fr}}
 .grid2 .card{margin-bottom:0}
 .grid2>*{min-width:0}
-.tw{overflow:auto;max-height:600px;border:1px solid var(--bd);border-radius:6px}
+.tw{overflow:auto;max-height:560px;border:1px solid var(--bd);border-radius:6px}
 table{border-collapse:collapse;width:100%;font-size:13px}
 th,td{padding:6px 8px;border-bottom:1px solid var(--bd);text-align:left;white-space:nowrap}
 th{position:sticky;top:0;background:var(--card);cursor:pointer;user-select:none;z-index:2}
@@ -591,6 +608,7 @@ tbody tr.clickable:hover{background:rgba(37,99,235,.06);cursor:pointer}
 td.n{text-align:right}
 .inc{color:var(--red)}
 .dec{color:var(--green)}
+.rp{color:var(--amber)}
 .tag{display:inline-block;padding:1px 6px;margin:1px 3px 1px 0;border-radius:4px;font-size:11.5px;background:var(--tag);color:var(--tagfg);cursor:pointer}
 .tag:hover{outline:1px solid var(--pri)}
 .pill{display:inline-flex;align-items:center;gap:6px;padding:3px 9px;border-radius:999px;background:rgba(37,99,235,.12);color:var(--pri);font-size:12px;font-weight:500}
@@ -598,26 +616,27 @@ td.n{text-align:right}
 .note{color:var(--mut);font-size:12px;line-height:1.7;margin-top:10px}
 #status{color:var(--pri);font-size:12.5px}
 .load-bar{text-align:center;padding:8px;font-size:12.5px;color:var(--mut);background:var(--bg);border-top:1px solid var(--bd)}
+.sep{width:1px;height:20px;background:var(--bd);margin:0 2px}
 </style>
 </head>
 <body>
 <div class="wrap">
   <div class="top">
     <div>
-      <h1>股东/高管增减持与板块联动统计</h1>
+      <h1>股东增减持 &amp; 股份回购 · 板块联动看板</h1>
       <div class="sub" id="metaLine">正在解压全量数据…</div>
     </div>
     <div class="row">
-      <a class="sub" href="#rpSection" style="text-decoration:none;color:var(--pri)">跳至股份回购 ↓</a>
       <a class="sub" href="./index.html" style="text-decoration:none;color:var(--pri)">← 返回看板导航</a>
     </div>
   </div>
 
+  <!-- 统一全局控制栏：时间范围 + 视图 Tab + 全局板块/概念筛选 -->
   <div class="bar">
     <div class="row">
       <label>开始</label><input type="date" id="s">
       <label>结束</label><input type="date" id="e">
-      <span style="width:6px"></span>
+      <span class="sep"></span>
       <button data-p="1w">近1周</button>
       <button data-p="1m">近1月</button>
       <button data-p="3m">近3月</button>
@@ -627,141 +646,254 @@ td.n{text-align:right}
       <button data-p="all">全部</button>
       <span id="status"></span>
     </div>
-    <div class="sub" id="winLine" style="margin-top:4px"></div>
+    <div class="bar-split">
+      <div class="tabs" id="tabBar">
+        <button class="on" data-tab="ggcg">股东/高管增减持</button>
+        <button data-tab="rp">上市公司股份回购</button>
+        <button data-tab="all">增减持 + 回购全景</button>
+      </div>
+      <div class="row">
+        <span class="sub">板块维度：</span>
+        <span class="row" id="gCatBtns" style="gap:4px">
+          <button class="on" data-cat="">全部</button>
+          <button data-cat="行业">行业</button>
+          <button data-cat="概念">概念</button>
+        </span>
+        <select id="gBoard" style="max-width:220px"><option value="">全部板块/概念</option></select>
+        <span id="gBoardBadge"></span>
+      </div>
+    </div>
+    <div class="sub" id="winLine" style="margin-top:6px"></div>
   </div>
 
-  <div class="kpis" id="kpis"></div>
+  <!-- ==================== Tab 1: 股东/高管增减持 ==================== -->
+  <div class="pane on" id="pane-ggcg">
+    <div class="kpis" id="kpis"></div>
 
-  <div class="card">
-    <h2 id="trendTitle">增减持趋势</h2>
-    <div id="trend"></div>
-  </div>
+    <div class="card">
+      <h2 id="trendTitle">增减持趋势</h2>
+      <div id="trend"></div>
+    </div>
 
-  <!-- 板块分析区 -->
-  <div class="card" id="boardSection">
-    <h2>
-      <span>板块增减持分析（关联 ztjj_board_stocks.csv）</span>
-      <span class="row" id="bCatBtns">
-        <button class="on" data-cat="">全部板块</button>
-        <button data-cat="行业">行业</button>
-        <button data-cat="概念">概念</button>
-      </span>
-    </h2>
+    <div class="card" id="boardSection">
+      <h2>
+        <span>板块增减持分析（点击任意板块行 → 全局筛选并定位下方明细）</span>
+        <span class="sub" id="bCatHint"></span>
+      </h2>
+      <div class="grid2" style="margin-bottom:14px">
+        <div><div class="sub" style="margin-bottom:4px;font-weight:600">板块净增持 Top15 (估算, 万元)</div><div id="bInc"></div></div>
+        <div><div class="sub" style="margin-bottom:4px;font-weight:600">板块净减持 Top15 (估算, 万元)</div><div id="bDec"></div></div>
+      </div>
+      <div class="row" style="margin-bottom:8px">
+        <input id="bq" placeholder="搜索 板块名称 / 代码" style="width:210px">
+        <select id="bsz">
+          <option value="20" selected>20</option>
+          <option value="50">50</option>
+          <option value="100">100</option>
+          <option value="all">全部</option>
+        </select><span class="sub">条/页</span>
+        <button id="bExp">导出板块汇总CSV</button>
+      </div>
+      <div class="tw" style="max-height:400px">
+        <table><thead><tr id="bthead"></tr></thead><tbody id="btbody"></tbody></table>
+      </div>
+      <div class="row" style="margin:8px 0 0">
+        <button id="bp0">首页</button><button id="bp1">上一页</button><button id="bp2">下一页</button><button id="bp3">末页</button>
+        <span class="sub" id="bpinfo"></span>
+      </div>
+    </div>
+
     <div class="grid2" style="margin-bottom:14px">
-      <div><div class="sub" style="margin-bottom:4px;font-weight:600">板块净增持 Top15 (估算, 万元)</div><div id="bInc"></div></div>
-      <div><div class="sub" style="margin-bottom:4px;font-weight:600">板块净减持 Top15 (估算, 万元)</div><div id="bDec"></div></div>
+      <div class="card"><h2>个股净增持 Top15 (估算, 万元)</h2><div id="sInc"></div></div>
+      <div class="card"><h2>个股净减持 Top15 (估算, 万元)</h2><div id="sDec"></div></div>
     </div>
-    <div class="row" style="margin-bottom:8px">
-      <input id="bq" placeholder="搜索 板块名称 / 代码" style="width:210px">
-      <select id="bsz">
-        <option value="20" selected>20</option>
-        <option value="50">50</option>
-        <option value="100">100</option>
-        <option value="all">全部</option>
-      </select><span class="sub">条/页</span>
-      <button id="bExp">导出板块汇总CSV</button>
-      <span class="sub">提示：点击任意板块行，可联动筛选下方个股明细</span>
-    </div>
-    <div class="tw" style="max-height:420px">
-      <table><thead><tr id="bthead"></tr></thead><tbody id="btbody"></tbody></table>
-    </div>
-    <div class="row" style="margin:8px 0 0">
-      <button id="bp0">首页</button><button id="bp1">上一页</button><button id="bp2">下一页</button><button id="bp3">末页</button>
-      <span class="sub" id="bpinfo"></span>
-    </div>
-  </div>
-
-  <div class="grid2" style="margin-bottom:14px">
-    <div class="card"><h2>个股净增持 Top15 (估算, 万元)</h2><div id="sInc"></div></div>
-    <div class="card"><h2>个股净减持 Top15 (估算, 万元)</h2><div id="sDec"></div></div>
-  </div>
-  <div class="grid2" style="margin-bottom:14px">
-    <div class="card"><h2>增持金额最高的股东 Top15 (万元)</h2><div id="hInc"></div></div>
-    <div class="card"><h2>减持金额最高的股东 Top15 (万元)</h2><div id="hDec"></div></div>
-  </div>
-  <div class="grid2" style="margin-bottom:14px">
-    <div class="card"><h2>按股东类型: 估算金额 (万元)</h2><div id="tAmt"></div></div>
-    <div class="card"><h2>按股东类型: 记录数</h2><div id="tCnt"></div></div>
-  </div>
-  <div class="card"><h2>变动占总股本比例分布 (0~10%)</h2><div id="ratio"></div></div>
-
-  <!-- 上市公司股份回购区 -->
-  <div class="card" id="rpSection" style="display:none">
-    <h2>
-      <span>上市公司股份回购（数据源 <code>ak.stock_repurchase_em</code>）</span>
-      <span class="sub" id="rpMetaLine"></span>
-    </h2>
-    <div class="kpis" id="rpKpis" style="margin:6px 0 12px"></div>
     <div class="grid2" style="margin-bottom:14px">
-      <div><div class="sub" style="margin-bottom:4px;font-weight:600">个股已回购金额 Top15 (万元)</div><div id="rpStockTop"></div></div>
-      <div><div class="sub" style="margin-bottom:4px;font-weight:600">板块已回购金额 Top15 (万元)</div><div id="rpBoardTop"></div></div>
+      <div class="card"><h2>增持金额最高的股东 Top15 (万元)</h2><div id="hInc"></div></div>
+      <div class="card"><h2>减持金额最高的股东 Top15 (万元)</h2><div id="hDec"></div></div>
     </div>
-    <div class="row" style="margin-bottom:8px">
-      <input id="rpq" placeholder="搜索 代码 / 名称 / 板块" style="width:210px">
-      <select id="rpStatus"><option value="">全部进度</option></select>
-      <select id="rpBoard"><option value="">全部板块</option></select>
-      <select id="rpsz">
-        <option value="20" selected>20</option>
-        <option value="50">50</option>
-        <option value="100">100</option>
-        <option value="all">全部</option>
-      </select><span class="sub">条/页</span>
-      <button id="rpExp">导出回购CSV</button>
+    <div class="grid2" style="margin-bottom:14px">
+      <div class="card"><h2>按股东类型: 估算金额 (万元)</h2><div id="tAmt"></div></div>
+      <div class="card"><h2>按股东类型: 记录数</h2><div id="tCnt"></div></div>
     </div>
-    <div class="tw" style="max-height:460px">
-      <table><thead><tr id="rpthead"></tr></thead><tbody id="rptbody"></tbody></table>
-    </div>
-    <div class="row" style="margin:8px 0 0">
-      <button id="rpp0">首页</button><button id="rpp1">上一页</button><button id="rpp2">下一页</button><button id="rpp3">末页</button>
-      <span class="sub" id="rppinfo"></span>
+    <div class="card"><h2>变动占总股本比例分布 (0~10%)</h2><div id="ratio"></div></div>
+
+    <div class="card" id="detailCard">
+      <h2>
+        <span>股东增减持明细</span>
+        <span class="boardLockSlot"></span>
+      </h2>
+      <div class="row" style="margin-bottom:8px">
+        <input id="q" placeholder="搜索 代码 / 名称 / 股东 / 板块" style="width:240px">
+        <select id="d"><option value="">全部方向</option><option value="1">增持</option><option value="0">减持</option></select>
+        <select id="t"><option value="">全部类型</option></select>
+        <select id="sz">
+          <option value="50">50</option>
+          <option value="100" selected>100</option>
+          <option value="200">200</option>
+          <option value="500">500</option>
+          <option value="1000">1000</option>
+          <option value="all">全部</option>
+        </select><span class="sub">条/页</span>
+        <button id="exp">导出CSV(当前筛选全部记录)</button>
+      </div>
+      <div class="tw" id="dtw">
+        <table><thead><tr id="thead"></tr></thead><tbody id="tbody"></tbody></table>
+        <div id="dLoadBar" class="load-bar" style="display:none"></div>
+      </div>
+      <div class="row" style="margin:8px 0 0">
+        <button id="p0">首页</button><button id="p1">上一页</button><button id="p2">下一页</button><button id="p3">末页</button>
+        <span class="sub" id="pinfo"></span>
+        <span id="jumpBox" class="row" style="gap:4px">
+          <span class="sub">跳转</span>
+          <input id="pjump" type="number" min="1" style="width:72px;padding:4px 6px">
+          <button id="pgo">Go</button>
+        </span>
+      </div>
     </div>
   </div>
 
-  <div class="card" id="detailCard">
-    <h2>
-      <span>明细（区间内全部记录，支持板块联动与全量查询）</span>
-      <span id="boardLockBadge"></span>
-    </h2>
-    <div class="row" style="margin-bottom:8px">
-      <input id="q" placeholder="搜索 代码 / 名称 / 股东 / 板块" style="width:240px">
-      <select id="d"><option value="">全部方向</option><option value="1">增持</option><option value="0">减持</option></select>
-      <select id="t"><option value="">全部类型</option></select>
-      <select id="bf"><option value="">全部板块</option></select>
-      <select id="sz">
-        <option value="50">50</option>
-        <option value="100" selected>100</option>
-        <option value="200">200</option>
-        <option value="500">500</option>
-        <option value="1000">1000</option>
-        <option value="all">全部</option>
-      </select><span class="sub">条/页</span>
-      <button id="exp">导出CSV(当前筛选全部记录)</button>
+  <!-- ==================== Tab 2: 上市公司股份回购 ==================== -->
+  <div class="pane" id="pane-rp">
+    <div class="kpis" id="rpKpis"></div>
+
+    <div class="card">
+      <h2 id="rpTrendTitle">股份回购趋势</h2>
+      <div id="rpTrend"></div>
     </div>
-    <div class="tw" id="dtw">
-      <table><thead><tr id="thead"></tr></thead><tbody id="tbody"></tbody></table>
-      <div id="dLoadBar" class="load-bar" style="display:none"></div>
+
+    <div class="card" id="rpBoardSection">
+      <h2>
+        <span>板块回购分析（点击任意板块行 → 全局筛选并定位下方回购明细）</span>
+        <span class="sub" id="rpMetaLine"></span>
+      </h2>
+      <div class="grid2" style="margin-bottom:14px">
+        <div><div class="sub" style="margin-bottom:4px;font-weight:600">板块已回购金额 Top15 (万元)</div><div id="rpBoardTop"></div></div>
+        <div><div class="sub" style="margin-bottom:4px;font-weight:600">个股已回购金额 Top15 (万元)</div><div id="rpStockTop"></div></div>
+      </div>
+      <div class="row" style="margin-bottom:8px">
+        <input id="rpbq" placeholder="搜索 板块名称 / 代码" style="width:210px">
+        <select id="rpbsz">
+          <option value="20" selected>20</option>
+          <option value="50">50</option>
+          <option value="100">100</option>
+          <option value="all">全部</option>
+        </select><span class="sub">条/页</span>
+        <button id="rpbExp">导出板块回购CSV</button>
+      </div>
+      <div class="tw" style="max-height:380px">
+        <table><thead><tr id="rpbthead"></tr></thead><tbody id="rpbtbody"></tbody></table>
+      </div>
+      <div class="row" style="margin:8px 0 0">
+        <button id="rpbp0">首页</button><button id="rpbp1">上一页</button><button id="rpbp2">下一页</button><button id="rpbp3">末页</button>
+        <span class="sub" id="rpbpinfo"></span>
+      </div>
     </div>
-    <div class="row" style="margin:8px 0 0">
-      <button id="p0">首页</button><button id="p1">上一页</button><button id="p2">下一页</button><button id="p3">末页</button>
-      <span class="sub" id="pinfo"></span>
-      <span id="jumpBox" class="row" style="gap:4px">
-        <span class="sub">跳转</span>
-        <input id="pjump" type="number" min="1" style="width:72px;padding:4px 6px">
-        <button id="pgo">Go</button>
-      </span>
+
+    <div class="grid2" style="margin-bottom:14px">
+      <div class="card"><h2>按实施进度: 已回购金额 (万元)</h2><div id="rpStAmt"></div></div>
+      <div class="card"><h2>按实施进度: 公告记录数</h2><div id="rpStCnt"></div></div>
+    </div>
+
+    <div class="card" id="rpDetailCard">
+      <h2>
+        <span>股份回购明细</span>
+        <span class="boardLockSlot"></span>
+      </h2>
+      <div class="row" style="margin-bottom:8px">
+        <input id="rpq" placeholder="搜索 代码 / 名称 / 板块" style="width:220px">
+        <select id="rpStatus"><option value="">全部进度</option></select>
+        <select id="rpsz">
+          <option value="20" selected>20</option>
+          <option value="50">50</option>
+          <option value="100">100</option>
+          <option value="all">全部</option>
+        </select><span class="sub">条/页</span>
+        <button id="rpExp">导出回购明细CSV</button>
+      </div>
+      <div class="tw" style="max-height:500px">
+        <table><thead><tr id="rpthead"></tr></thead><tbody id="rptbody"></tbody></table>
+      </div>
+      <div class="row" style="margin:8px 0 0">
+        <button id="rpp0">首页</button><button id="rpp1">上一页</button><button id="rpp2">下一页</button><button id="rpp3">末页</button>
+        <span class="sub" id="rppinfo"></span>
+      </div>
+    </div>
+  </div>
+
+  <!-- ==================== Tab 3: 增减持 + 回购全景 ==================== -->
+  <div class="pane" id="pane-all">
+    <div class="kpis" id="allKpis"></div>
+
+    <div class="grid2" style="margin-bottom:14px">
+      <div class="card"><h2>板块综合净流入 Top15（股东净额 + 公司回购, 万元）</h2><div id="allBTop"></div></div>
+      <div class="card"><h2>个股综合净流入 Top15（股东净额 + 公司回购, 万元）</h2><div id="allSTop"></div></div>
+    </div>
+
+    <div class="card" id="allBoardCard">
+      <h2>
+        <span>板块/概念综合汇总（点击板块行 → 筛选下方个股综合表）</span>
+        <span class="sub">综合净流入 = 股东估算净额 + 公司已回购金额</span>
+      </h2>
+      <div class="row" style="margin-bottom:8px">
+        <input id="abq" placeholder="搜索 板块名称 / 代码" style="width:210px">
+        <select id="absz">
+          <option value="20" selected>20</option>
+          <option value="50">50</option>
+          <option value="100">100</option>
+          <option value="all">全部</option>
+        </select><span class="sub">条/页</span>
+        <button id="abExp">导出板块综合CSV</button>
+      </div>
+      <div class="tw" style="max-height:400px">
+        <table><thead><tr id="abthead"></tr></thead><tbody id="abtbody"></tbody></table>
+      </div>
+      <div class="row" style="margin:8px 0 0">
+        <button id="abp0">首页</button><button id="abp1">上一页</button><button id="abp2">下一页</button><button id="abp3">末页</button>
+        <span class="sub" id="abpinfo"></span>
+      </div>
+    </div>
+
+    <div class="card" id="allStockCard">
+      <h2>
+        <span>个股综合汇总（同时查看股东增减持与公司回购）</span>
+        <span class="boardLockSlot"></span>
+      </h2>
+      <div class="row" style="margin-bottom:8px">
+        <input id="asq" placeholder="搜索 代码 / 名称 / 板块（如 300308 或 中际旭创）" style="width:290px">
+        <select id="asType">
+          <option value="">全部个股</option>
+          <option value="rp_only">仅回购（无增减持）</option>
+          <option value="both">增减持 + 回购</option>
+          <option value="ggcg_only">仅增减持</option>
+        </select>
+        <select id="assz">
+          <option value="20" selected>20</option>
+          <option value="50">50</option>
+          <option value="100">100</option>
+          <option value="all">全部</option>
+        </select><span class="sub">条/页</span>
+        <button id="asExp">导出个股综合CSV</button>
+      </div>
+      <div class="tw" style="max-height:500px">
+        <table><thead><tr id="asthead"></tr></thead><tbody id="astbody"></tbody></table>
+      </div>
+      <div class="row" style="margin:8px 0 0">
+        <button id="asp0">首页</button><button id="asp1">上一页</button><button id="asp2">下一页</button><button id="asp3">末页</button>
+        <span class="sub" id="aspinfo"></span>
+      </div>
     </div>
   </div>
 
   <div class="note">
-    说明: 区间按「公告日」筛选（股份回购按「最新公告日期」筛选）。股东/高管增减持来自东方财富 <code>stock_ggcg_em("全部")</code>，估算金额 = 变动数量 × 最新价（非实际成交额）；
-    上市公司股份回购来自东方财富 <code>stock_repurchase_em()</code>（与股东增减持为两张独立表，已回购金额为公司公告披露的实际金额）。
-    股东类型按名称关键词粗略划分；板块统计基于 <code>ztjj_board_stocks.csv</code>（同一只股票可能同时归属多个行业与概念板块，故各板块汇总金额之间存在跨板块重叠）。
-    仅作数据统计，不构成投资建议。
+    说明: 股东/高管增减持按「公告日」筛选（<code>ak.stock_ggcg_em("全部")</code>，估算金额 = 变动数量 × 最新价，非实际成交额）；
+    上市公司股份回购按「最新公告日期」筛选（<code>ak.stock_repurchase_em()</code>，已回购金额为公告披露的实际金额）。
+    两者在交易所公告中属于两张独立表，通过本看板的顶部 <b>Tab 切换</b> 与 <b>统一板块/概念筛选</b> 进行清晰分层与横向对比。
+    板块统计基于 <code>ztjj_board_stocks.csv</code>（同一只股票可能归属多个行业与概念板块，各板块汇总金额之间存在跨板块重叠）。仅作数据统计，不构成投资建议。
   </div>
 </div>
 
 <script>
-const RED='#d93a3a',GREEN='#1f9d55',BLUE='#2563eb',GRID='rgba(128,128,128,.2)';
+const RED='#d93a3a',GREEN='#1f9d55',BLUE='#2563eb',AMBER='#d97706',GRID='rgba(128,128,128,.2)';
 const CFG={responsive:true,displaylogo:false};
 const $=id=>document.getElementById(id);
 const esc=s=>String(s??'').replaceAll('&','&amp;').replaceAll('<','&lt;').replaceAll('>','&gt;').replaceAll('"','&quot;');
@@ -769,12 +901,29 @@ const fmt=(v,d=0)=>v==null||!Number.isFinite(v)?'':Number(v).toLocaleString('zh-
 const ymd=d=>d.getFullYear()+'-'+String(d.getMonth()+1).padStart(2,'0')+'-'+String(d.getDate()).padStart(2,'0');
 const parseD=s=>{const [y,m,d]=s.split('-').map(Number);return new Date(y,m-1,d);};
 
-let D=null, start='', end='', active='3m';
-let winIdx=[];          // 当前时间窗口内的行索引
-let bCat='', bSortKey='net', bSortAsc=false, bPage=1, bPages=1, bRowsAll=[];
-let rpWinIdx=[], rpSortKey='date', rpSortAsc=false, rpPage=1, rpPages=1, rpRowsAll=[];
+/* ---------- 全局统一状态 ---------- */
+let D=null, start='', end='', active='3m', curTab='ggcg';
+let gCat='', gBoard=-1;   // 全局统一的板块类别与具体板块索引 (-1=全部)
+
+// 窗口缓存数据（按时间范围计算，供 3 个 Tab 共享）
+let winIdx=[], rpWinIdx=[];
+let stockAggAll=new Map();   // sIdx -> {net, incAmt, decAmt, n, inc} (时间窗口全量)
+let rpStockAggAll=new Map(); // sIdx -> {amt, n, doing, done, statuses:Set} (时间窗口全量)
+
+// Tab 1 状态
+let bSortKey='net', bSortAsc=false, bPage=1, bPages=1, bRowsAll=[];
 let sortKey='date', sortOrder='desc', page=1, pages=1, dRowsAll=[], dRendered=0;
 const ALL_CHUNK=500;
+
+// Tab 2 状态
+let rpbSortKey='amt', rpbSortAsc=false, rpbPage=1, rpbPages=1, rpbRowsAll=[];
+let rpSortKey='date', rpSortAsc=false, rpPage=1, rpPages=1, rpRowsAll=[];
+
+// Tab 3 状态
+let abSortKey='comb', abSortAsc=false, abPage=1, abPages=1, abRowsAll=[];
+let asSortKey='comb', asSortAsc=false, asPage=1, asPages=1, asRowsAll=[];
+
+const dirty={ggcg:true, rp:true, all:true};
 
 function lay(x){
   return Object.assign({
@@ -783,6 +932,29 @@ function lay(x){
     legend:{orientation:'h',x:0,y:-0.2,yanchor:'top'}
   },x||{});
 }
+function hbar(div,items,color){
+  const it=items.slice().reverse();
+  if(!it.length){ Plotly.react(div,[],lay({height:300,annotations:[{text:'当前筛选无数据',showarrow:false}]}),CFG); return; }
+  Plotly.react(div,[{type:'bar',orientation:'h',x:it.map(i=>i.v),y:it.map(i=>i.label),marker:{color},
+    customdata:it.map(i=>i.tip),hovertemplate:'%{customdata}<extra></extra>'}],
+    lay({showlegend:false,height:430,margin:{l:10,r:20,t:10,b:40},
+      xaxis:{gridcolor:GRID,zeroline:true,zerolinecolor:'rgba(128,128,128,.6)'},yaxis:{automargin:true}}),CFG);
+}
+function getBucketKey(dateStr, gran){
+  if(gran==='日') return dateStr;
+  if(gran==='月') return dateStr.slice(0,7)+'-01';
+  const dt=parseD(dateStr);
+  const day=dt.getDay();
+  const diff=(day===0?-6:1-day);
+  dt.setDate(dt.getDate()+diff);
+  return ymd(dt);
+}
+function getGran(){
+  const span=Math.max(0, Math.round((parseD(end)-parseD(start))/86400000));
+  return span<=62?'日':(span<=400?'周':'月');
+}
+function kpiHtml(l,v,c){ return `<div class="kpi"><div class="kl">${l}</div><div class="kv" ${c?`style="color:${c}"`:''}>${v}</div></div>`; }
+function stockInBoard(si){ return gBoard===-1 || D.stocks[si][2].includes(gBoard); }
 
 async function decodePayload(){
   const b64="__PAYLOAD_GZ_B64__";
@@ -795,8 +967,8 @@ async function decodePayload(){
   return JSON.parse(text);
 }
 
-/* ---------- 日期范围 ---------- */
-function sync(){
+/* ---------- 全局控制：日期 / Tab / 板块 ---------- */
+function syncDateBtns(){
   $('s').value=start; $('e').value=end;
   document.querySelectorAll('[data-p]').forEach(b=>b.classList.toggle('on',b.dataset.p===active));
 }
@@ -813,42 +985,93 @@ function preset(k){
     start=ymd(s); end=D.meta.max;
     if(start<D.meta.min) start=D.meta.min;
   }
-  active=k; sync(); recomputeAll();
+  active=k; syncDateBtns(); recomputeWindow();
 }
 document.querySelectorAll('[data-p]').forEach(b=>b.onclick=()=>preset(b.dataset.p));
-function manual(){
+function manualDate(){
   start=$('s').value||start; end=$('e').value||end;
   if(start>end){const t=start;start=end;end=t;}
-  active=''; sync(); recomputeAll();
+  active=''; syncDateBtns(); recomputeWindow();
 }
-$('s').onchange=manual; $('e').onchange=manual;
+$('s').onchange=manualDate; $('e').onchange=manualDate;
 
-/* ---------- 窗口聚合 ---------- */
-function hbar(div,items,color){
-  const it=items.slice().reverse();
-  if(!it.length){ Plotly.react(div,[],lay({height:300,annotations:[{text:'当前区间无数据',showarrow:false}]}),CFG); return; }
-  Plotly.react(div,[{type:'bar',orientation:'h',x:it.map(i=>i.v),y:it.map(i=>i.label),marker:{color},
-    customdata:it.map(i=>i.tip),hovertemplate:'%{customdata}<extra></extra>'}],
-    lay({showlegend:false,height:460,margin:{l:10,r:20,t:10,b:40},
-      xaxis:{gridcolor:GRID,zeroline:true,zerolinecolor:'rgba(128,128,128,.6)'},yaxis:{automargin:true}}),CFG);
+function switchTab(tab){
+  curTab=tab;
+  document.querySelectorAll('#tabBar button').forEach(b=>b.classList.toggle('on',b.dataset.tab===tab));
+  document.querySelectorAll('.pane').forEach(p=>p.classList.toggle('on',p.id==='pane-'+tab));
+  renderActiveTab();
+  // 触发 Plotly 尺寸重算
+  setTimeout(()=>{
+    document.querySelectorAll('#pane-'+tab+' .js-plotly-plot').forEach(el=>Plotly.Plots.resize(el));
+  }, 30);
 }
+$('tabBar').onclick=e=>{
+  const btn=e.target.closest('[data-tab]'); if(!btn) return;
+  switchTab(btn.dataset.tab);
+};
 
-function getBucketKey(dateStr, gran){
-  if(gran==='日') return dateStr;
-  if(gran==='月') return dateStr.slice(0,7)+'-01';
-  const dt=parseD(dateStr);
-  const day=dt.getDay();
-  const diff=(day===0?-6:1-day);
-  dt.setDate(dt.getDate()+diff);
-  return ymd(dt);
+function populateBoardSelect(){
+  const opts=['<option value="-1">全部板块/概念</option>'];
+  D.boards.forEach((b,i)=>{
+    const cat=D.cats[b[2]]||'';
+    if(gCat && cat!==gCat) return;
+    opts.push(`<option value="${i}">${esc(b[1])} (${esc(cat)})</option>`);
+  });
+  $('gBoard').innerHTML=opts.join('');
+  if(gBoard!==-1){
+    const cat=D.cats[D.boards[gBoard][2]]||'';
+    if(gCat && cat!==gCat) gBoard=-1;
+  }
+  $('gBoard').value=String(gBoard);
+  syncBoardBadges();
 }
+function syncBoardBadges(){
+  const badge = gBoard===-1 ? '' :
+    `<span class="pill">已筛选板块：${esc(D.boards[gBoard][1])} (${esc(D.cats[D.boards[gBoard][2]])}) <b title="清除板块筛选" onclick="setGlobalBoard(-1)">×</b></span>`;
+  $('gBoardBadge').innerHTML=badge;
+  document.querySelectorAll('.boardLockSlot').forEach(el=>el.innerHTML=badge);
+  $('bCatHint').textContent = gCat ? `当前维度：仅「${gCat}」板块` : '当前维度：行业 + 概念';
+}
+window.setGlobalBoard=(bi, scrollTargetId)=>{
+  gBoard = (bi===-1 || gBoard===bi) ? -1 : bi;
+  if(gBoard!==-1){
+    const cat=D.cats[D.boards[gBoard][2]]||'';
+    if(gCat && cat!==gCat){ gCat=''; document.querySelectorAll('#gCatBtns button').forEach(b=>b.classList.toggle('on',b.dataset.cat==='')); populateBoardSelect(); }
+  }
+  $('gBoard').value=String(gBoard);
+  syncBoardBadges();
+  dirty.ggcg=dirty.rp=dirty.all=true;
+  page=1; rpPage=1; asPage=1;
+  renderActiveTab();
+  if(gBoard!==-1 && scrollTargetId){
+    const el=$(scrollTargetId);
+    if(el) el.scrollIntoView({behavior:'smooth',block:'start'});
+  }
+};
+$('gCatBtns').onclick=e=>{
+  const btn=e.target.closest('[data-cat]'); if(!btn) return;
+  gCat=btn.dataset.cat;
+  document.querySelectorAll('#gCatBtns button').forEach(b=>b.classList.toggle('on',b===btn));
+  populateBoardSelect();
+  dirty.ggcg=dirty.rp=dirty.all=true;
+  bPage=1; rpbPage=1; abPage=1;
+  renderActiveTab();
+};
+$('gBoard').onchange=()=>{
+  gBoard=Number($('gBoard').value);
+  syncBoardBadges();
+  dirty.ggcg=dirty.rp=dirty.all=true;
+  page=1; rpPage=1; asPage=1;
+  renderActiveTab();
+};
 
-function recomputeAll(){
+/* ---------- 时间窗口基础聚合（3 个 Tab 共用） ---------- */
+function recomputeWindow(){
   $('status').textContent='计算中…';
+  // 增减持窗口
   const sIdx=D.dates.findIndex(d=>d>=start);
   let eIdx=-1;
   for(let i=D.dates.length-1;i>=0;i--){ if(D.dates[i]<=end){eIdx=i;break;} }
-
   winIdx=[];
   if(sIdx!==-1 && eIdx!==-1 && sIdx<=eIdx){
     for(let i=0;i<D.rows.length;i++){
@@ -856,95 +1079,130 @@ function recomputeAll(){
       if(di>=sIdx && di<=eIdx) winIdx.push(i);
     }
   }
+  stockAggAll=new Map();
+  for(const idx of winIdx){
+    const r=D.rows[idx], si=r[1], isInc=r[4], amt=r[7]||0;
+    const sgn=isInc?amt:-amt;
+    let sa=stockAggAll.get(si);
+    if(!sa){ sa={net:0,incAmt:0,decAmt:0,n:0,inc:0}; stockAggAll.set(si,sa); }
+    sa.net+=sgn; sa.n++;
+    if(isInc){ sa.inc++; sa.incAmt+=amt; } else { sa.decAmt+=amt; }
+  }
 
-  // KPI & 聚合
+  // 回购窗口
+  rpWinIdx=[];
+  rpStockAggAll=new Map();
+  const rp=D.rp;
+  if(rp && rp.rows && rp.rows.length){
+    const rsIdx=rp.dates.findIndex(d=>d>=start);
+    let reIdx=-1;
+    for(let i=rp.dates.length-1;i>=0;i--){ if(rp.dates[i]<=end){reIdx=i;break;} }
+    if(rsIdx!==-1 && reIdx!==-1 && rsIdx<=reIdx){
+      for(let i=0;i<rp.rows.length;i++){
+        const di=rp.rows[i][0];
+        if(di>=rsIdx && di<=reIdx) rpWinIdx.push(i);
+      }
+    }
+    for(const ri of rpWinIdx){
+      const r=rp.rows[ri], si=r[1], stName=rp.statuses[r[2]]||'', amt=r[5]||0;
+      let ra=rpStockAggAll.get(si);
+      if(!ra){ ra={amt:0,n:0,doing:0,done:0,statuses:new Set()}; rpStockAggAll.set(si,ra); }
+      ra.amt+=amt; ra.n++;
+      if(stName==='实施中') ra.doing++;
+      else if(stName==='完成实施') ra.done++;
+      if(stName) ra.statuses.add(stName);
+    }
+  }
+
+  dirty.ggcg=dirty.rp=dirty.all=true;
+  page=1; rpPage=1; bPage=1; rpbPage=1; abPage=1; asPage=1;
+  renderActiveTab();
+  $('status').textContent='';
+}
+
+function updateWinLine(){
+  const scope = gBoard===-1 ? (gCat?`仅「${gCat}」板块`:'全部板块') : `板块：${D.boards[gBoard][1]}`;
+  $('winLine').textContent=`统计窗口：${start} ~ ${end} · 范围：${scope} · 增减持 ${fmt(winIdx.length)} 条 · 回购 ${fmt(rpWinIdx.length)} 条`;
+}
+
+function renderActiveTab(){
+  updateWinLine();
+  if(curTab==='ggcg' && dirty.ggcg){ renderTabGgcg(); dirty.ggcg=false; }
+  if(curTab==='rp' && dirty.rp){ renderTabRp(); dirty.rp=false; }
+  if(curTab==='all' && dirty.all){ renderTabAll(); dirty.all=false; }
+}
+
+/* ==================== Tab 1: 股东/高管增减持 ==================== */
+function renderTabGgcg(){
   let incN=0, decN=0, incAmt=0, decAmt=0;
   const stockSet=new Set();
-  const stockAgg=new Map();   // sIdx -> {net, n, inc}
+  const sAgg=new Map();
   const hIncAgg=new Map(), hDecAgg=new Map();
   const typeAgg=D.types.map(()=>({ia:0,da:0,in:0,dn:0}));
-  const span=Math.max(0, Math.round((parseD(end)-parseD(start))/86400000));
-  const gran=span<=62?'日':(span<=400?'周':'月');
+  const gran=getGran();
   const trendMap=new Map();
-
-  // 板块聚合 (stockIdx -> {net, incAmt, decAmt, incN, decN})
   const bBins=new Array(40).fill(0), bDecBins=new Array(40).fill(0);
 
   for(const idx of winIdx){
-    const r=D.rows[idx];
-    const dStr=D.dates[r[0]], si=r[1], hi=r[2], ti=r[3], isInc=r[4], pct=r[6], amt=r[7]||0;
+    const r=D.rows[idx], si=r[1];
+    if(!stockInBoard(si)) continue;
+    const dStr=D.dates[r[0]], hi=r[2], ti=r[3], isInc=r[4], pct=r[6], amt=r[7]||0;
     stockSet.add(si);
     const sgn=isInc?amt:-amt;
     if(isInc){ incN++; incAmt+=amt; } else { decN++; decAmt+=amt; }
-
-    // 趋势
     const bk=getBucketKey(dStr, gran);
     let tb=trendMap.get(bk);
     if(!tb){ tb={inc:0,dec:0,net:0}; trendMap.set(bk,tb); }
     if(isInc) tb.inc++; else tb.dec++;
     tb.net+=sgn;
-
-    // 个股
-    let sa=stockAgg.get(si);
-    if(!sa){ sa={net:0,incAmt:0,decAmt:0,n:0,inc:0}; stockAgg.set(si,sa); }
+    let sa=sAgg.get(si);
+    if(!sa){ sa={net:0,incAmt:0,decAmt:0,n:0,inc:0}; sAgg.set(si,sa); }
     sa.net+=sgn; sa.n++; if(isInc){ sa.inc++; sa.incAmt+=amt; } else { sa.decAmt+=amt; }
-
-    // 股东
     const hm=isInc?hIncAgg:hDecAgg;
-    let ha=hm.get(hi);
-    if(!ha){ ha={amt:0,n:0}; hm.set(hi,ha); }
+    let ha=hm.get(hi); if(!ha){ ha={amt:0,n:0}; hm.set(hi,ha); }
     ha.amt+=amt; ha.n++;
-
-    // 类型
-    const ta=typeAgg[ti];
-    if(isInc){ ta.ia+=amt; ta.in++; } else { ta.da+=amt; ta.dn++; }
-
-    // 比例分布 0~10% (40 bins, step 0.25)
+    const ta=typeAgg[ti]; if(isInc){ ta.ia+=amt; ta.in++; } else { ta.da+=amt; ta.dn++; }
     if(pct!=null && pct>=0 && pct<=10){
       const bi=Math.min(39, Math.floor(pct/0.25));
       if(isInc) bBins[bi]++; else bDecBins[bi]++;
     }
   }
-
   const netAmt=incAmt-decAmt;
-  $('winLine').textContent=`统计窗口(公告日): ${start} ~ ${end}  ·  共 ${fmt(winIdx.length)} 条记录`;
-  const kpi=(l,v,c)=>`<div class="kpi"><div class="kl">${l}</div><div class="kv" ${c?`style="color:${c}"`:''}>${v}</div></div>`;
   $('kpis').innerHTML=
-    kpi('增持记录',fmt(incN),RED)+kpi('减持记录',fmt(decN),GREEN)+kpi('涉及股票数',fmt(stockSet.size))+
-    kpi('估算增持(亿元)',fmt(incAmt/1e4,2),RED)+kpi('估算减持(亿元)',fmt(decAmt/1e4,2),GREEN)+
-    kpi('估算净额(亿元)',(netAmt>=0?'+':'')+fmt(netAmt/1e4,2),netAmt>=0?RED:GREEN);
+    kpiHtml('增持记录',fmt(incN),RED)+kpiHtml('减持记录',fmt(decN),GREEN)+kpiHtml('涉及股票数',fmt(stockSet.size))+
+    kpiHtml('估算增持(亿元)',fmt(incAmt/1e4,2),RED)+kpiHtml('估算减持(亿元)',fmt(decAmt/1e4,2),GREEN)+
+    kpiHtml('估算净额(亿元)',(netAmt>=0?'+':'')+fmt(netAmt/1e4,2),netAmt>=0?RED:GREEN);
 
-  // 趋势图
   const tKeys=Array.from(trendMap.keys()).sort();
   $('trendTitle').textContent=`增减持趋势 (按${gran}汇总)`;
   Plotly.react('trend',[
     {type:'bar',x:tKeys,y:tKeys.map(k=>trendMap.get(k).inc),name:'增持记录数',marker:{color:RED},opacity:.85},
     {type:'bar',x:tKeys,y:tKeys.map(k=>trendMap.get(k).dec),name:'减持记录数',marker:{color:GREEN},opacity:.85},
     {type:'scatter',mode:'lines',x:tKeys,y:tKeys.map(k=>+(trendMap.get(k).net/1e4).toFixed(4)),name:'估算净额(亿元,右轴)',yaxis:'y2',line:{color:BLUE,width:2}}
-  ],lay({height:390,barmode:'group',
+  ],lay({height:380,barmode:'group',
     xaxis:{type:'date',tickformat:'%Y-%m-%d',hoverformat:'%Y-%m-%d',gridcolor:GRID},
     yaxis:{title:'记录数',gridcolor:GRID},
     yaxis2:{title:'亿元',overlaying:'y',side:'right',showgrid:false,zeroline:false}}),CFG);
 
-  // 个股 Top15
-  const sArr=Array.from(stockAgg.entries()).map(([si,v])=>({si,label:`${D.stocks[si][1]}(${D.stocks[si][0]})`,...v}));
-  const sInc=sArr.filter(x=>x.net>0).sort((a,b)=>b.net-a.net).slice(0,15).map(x=>({
-    label:x.label,v:x.net,tip:`${x.label}<br>估算净额 ${fmt(x.net,0)} 万元<br>记录 ${x.n} 条 (增${x.inc}/减${x.n-x.inc})`
-  }));
-  const sDec=sArr.filter(x=>x.net<0).sort((a,b)=>a.net-b.net).slice(0,15).map(x=>({
-    label:x.label,v:x.net,tip:`${x.label}<br>估算净额 ${fmt(x.net,0)} 万元<br>记录 ${x.n} 条 (增${x.inc}/减${x.n-x.inc})`
-  }));
-  hbar('sInc',sInc,RED); hbar('sDec',sDec,GREEN);
+  // 板块表（始终展示全板块/行业/概念供用户点选切换）
+  recomputeGgcgBoards();
 
-  // 股东 Top15
+  // 个股 Top15
+  const sArr=Array.from(sAgg.entries()).map(([si,v])=>({label:`${D.stocks[si][1]}(${D.stocks[si][0]})`,...v}));
+  hbar('sInc', sArr.filter(x=>x.net>0).sort((a,b)=>b.net-a.net).slice(0,15).map(x=>({
+    label:x.label,v:x.net,tip:`${x.label}<br>估算净额 ${fmt(x.net,0)} 万元<br>记录 ${x.n} 条 (增${x.inc}/减${x.n-x.inc})`
+  })), RED);
+  hbar('sDec', sArr.filter(x=>x.net<0).sort((a,b)=>a.net-b.net).slice(0,15).map(x=>({
+    label:x.label,v:x.net,tip:`${x.label}<br>估算净额 ${fmt(x.net,0)} 万元<br>记录 ${x.n} 条 (增${x.inc}/减${x.n-x.inc})`
+  })), GREEN);
+
   const hFmt=hm=>Array.from(hm.entries()).sort((a,b)=>b[1].amt-a[1].amt).slice(0,15).map(([hi,v])=>{
     const nm=D.holders[hi];
     return {label:nm.length<=20?nm:nm.slice(0,19)+'…',v:v.amt,tip:`${esc(nm)}<br>估算金额 ${fmt(v.amt,0)} 万元<br>记录 ${v.n} 条`};
   });
   hbar('hInc',hFmt(hIncAgg),RED); hbar('hDec',hFmt(hDecAgg),GREEN);
 
-  // 股东类型
-  const gl=lay({barmode:'group',height:340,xaxis:{gridcolor:GRID},yaxis:{gridcolor:GRID}});
+  const gl=lay({barmode:'group',height:330,xaxis:{gridcolor:GRID},yaxis:{gridcolor:GRID}});
   Plotly.react('tAmt',[
     {type:'bar',x:D.types,y:typeAgg.map(x=>x.ia),name:'增持',marker:{color:RED}},
     {type:'bar',x:D.types,y:typeAgg.map(x=>x.da),name:'减持',marker:{color:GREEN}}
@@ -954,145 +1212,307 @@ function recomputeAll(){
     {type:'bar',x:D.types,y:typeAgg.map(x=>x.dn),name:'减持',marker:{color:GREEN}}
   ],gl,CFG);
 
-  // 比例分布
   const rx=Array.from({length:40},(_,i)=>+(i*0.25+0.125).toFixed(3));
   Plotly.react('ratio',[
     {type:'bar',x:rx,y:bBins,name:'增持',marker:{color:RED},opacity:.7},
     {type:'bar',x:rx,y:bDecBins,name:'减持',marker:{color:GREEN},opacity:.7}
-  ],lay({height:320,barmode:'overlay',xaxis:{title:'占总股本比例(%)',gridcolor:GRID},yaxis:{title:'记录数',gridcolor:GRID}}),CFG);
+  ],lay({height:300,barmode:'overlay',xaxis:{title:'占总股本比例(%)',gridcolor:GRID},yaxis:{title:'记录数',gridcolor:GRID}}),CFG);
 
-  // 板块聚合
-  recomputeBoards(stockAgg);
-
-  // 股份回购
-  recomputeRepurchase();
-
-  $('status').textContent='';
-  page=1; filterDetail();
+  filterDetail();
 }
 
-/* ---------- 板块分析 ---------- */
-function recomputeBoards(stockAgg){
-  if(!D.boards.length){
-    $('boardSection').style.display='none';
-    return;
-  }
+function recomputeGgcgBoards(){
+  if(!D.boards.length){ $('boardSection').style.display='none'; return; }
   $('boardSection').style.display='';
   bRowsAll=[];
   for(let bi=0;bi<D.boards.length;bi++){
-    const b=D.boards[bi]; // [code, name, catIdx, totalCnt, avgFp, matchedSidx]
-    const cat=D.cats[b[2]]||'';
-    if(bCat && cat!==bCat) continue;
+    const b=D.boards[bi], cat=D.cats[b[2]]||'';
+    if(gCat && cat!==gCat) continue;
     let incAmt=0, decAmt=0, incN=0, decN=0, hitCnt=0, incStocks=0, decStocks=0;
     for(const si of b[5]){
-      const sa=stockAgg.get(si);
-      if(!sa) continue;
-      hitCnt++;
-      incAmt+=sa.incAmt; decAmt+=sa.decAmt;
-      incN+=sa.inc; decN+=(sa.n-sa.inc);
+      const sa=stockAggAll.get(si); if(!sa) continue;
+      hitCnt++; incAmt+=sa.incAmt; decAmt+=sa.decAmt; incN+=sa.inc; decN+=(sa.n-sa.inc);
       if(sa.net>0) incStocks++; else if(sa.net<0) decStocks++;
     }
-    const net=incAmt-decAmt;
-    const totalCnt=b[3]||0;
-    bRowsAll.push({
-      bi, code:b[0], name:b[1], cat, totalCnt, hitCnt,
-      hitPct: totalCnt? (hitCnt/totalCnt*100) : 0,
-      incN, decN, recN:incN+decN,
-      incAmt, decAmt, net, incStocks, decStocks, avgFp:b[4]
-    });
+    const net=incAmt-decAmt, totalCnt=b[3]||0;
+    bRowsAll.push({bi,code:b[0],name:b[1],cat,totalCnt,hitCnt,hitPct:totalCnt?(hitCnt/totalCnt*100):0,
+      incN,decN,recN:incN+decN,incAmt,decAmt,net,incStocks,decStocks,avgFp:b[4]});
   }
-
-  // 板块 Top15 图表
-  const activeBoards=bRowsAll.filter(x=>x.recN>0);
-  const topInc=activeBoards.filter(x=>x.net>0).sort((a,b)=>b.net-a.net).slice(0,15).map(x=>({
+  const activeB=bRowsAll.filter(x=>x.recN>0);
+  hbar('bInc', activeB.filter(x=>x.net>0).sort((a,b)=>b.net-a.net).slice(0,15).map(x=>({
     label:`${x.name}(${x.cat})`,v:x.net,
-    tip:`${x.name} [${x.cat}]<br>估算净额 ${fmt(x.net,0)} 万元<br>涉及 ${x.hitCnt}/${x.totalCnt} 股 · 记录 ${x.recN} 条 (增${x.incN}/减${x.decN})`
-  }));
-  const topDec=activeBoards.filter(x=>x.net<0).sort((a,b)=>a.net-b.net).slice(0,15).map(x=>({
+    tip:`${x.name} [${x.cat}]<br>估算净额 ${fmt(x.net,0)} 万元<br>涉及 ${x.hitCnt}/${x.totalCnt} 股 · 记录 ${x.recN} 条`
+  })), RED);
+  hbar('bDec', activeB.filter(x=>x.net<0).sort((a,b)=>a.net-b.net).slice(0,15).map(x=>({
     label:`${x.name}(${x.cat})`,v:x.net,
-    tip:`${x.name} [${x.cat}]<br>估算净额 ${fmt(x.net,0)} 万元<br>涉及 ${x.hitCnt}/${x.totalCnt} 股 · 记录 ${x.recN} 条 (增${x.incN}/减${x.decN})`
-  }));
-  hbar('bInc',topInc,RED); hbar('bDec',topDec,GREEN);
+    tip:`${x.name} [${x.cat}]<br>估算净额 ${fmt(x.net,0)} 万元<br>涉及 ${x.hitCnt}/${x.totalCnt} 股 · 记录 ${x.recN} 条`
+  })), GREEN);
   renderBoardTable();
 }
-
 const BHEAD=[
-  ['板块名称','name',0],['类别','cat',0],['成分股','totalCnt',1],['涉及股数','hitCnt',1],['涉及占比%','hitPct',1],
-  ['总记录','recN',1],['增持/减持','incN',1],['估算净额(万)','net',1],['增持额(万)','incAmt',1],['减持额(万)','decAmt',1],
-  ['净增/净减股','incStocks',1],['基金持股%','avgFp',1]
+  ['板块名称','name'],['类别','cat'],['成分股','totalCnt'],['涉及股数','hitCnt'],['涉及占比%','hitPct'],
+  ['总记录','recN'],['增持/减持','incN'],['估算净额(万)','net'],['增持额(万)','incAmt'],['减持额(万)','decAmt'],
+  ['净增/净减股','incStocks'],['基金持股%','avgFp']
 ];
 function drawBHead(){
   $('bthead').innerHTML=BHEAD.map(([t,k])=>`<th data-bk="${k}">${t}${bSortKey===k?(bSortAsc?' ▲':' ▼'):''}</th>`).join('');
   document.querySelectorAll('#bthead th').forEach(th=>th.onclick=()=>{
-    const k=th.dataset.bk;
-    bSortAsc=(bSortKey===k)?!bSortAsc:false;
-    bSortKey=k; bPage=1; drawBHead(); renderBoardTable();
+    const k=th.dataset.bk; bSortAsc=(bSortKey===k)?!bSortAsc:false; bSortKey=k; bPage=1; drawBHead(); renderBoardTable();
   });
 }
 function getFilteredBoards(){
   const q=$('bq').value.trim().toLowerCase();
-  let rows=bRowsAll.filter(r=>!q || r.name.toLowerCase().includes(q) || r.code.toLowerCase().includes(q));
+  const rows=bRowsAll.filter(r=>!q || r.name.toLowerCase().includes(q) || r.code.toLowerCase().includes(q));
   rows.sort((a,b)=>{
     const va=a[bSortKey], vb=b[bSortKey];
-    if(va==null && vb==null) return 0;
-    if(va==null) return 1; if(vb==null) return -1;
-    if(typeof va==='string') return bSortAsc?va.localeCompare(vb,'zh'):vb.localeCompare(va,'zh');
-    return bSortAsc?va-vb:vb-va;
+    if(va==null && vb==null) return 0; if(va==null) return 1; if(vb==null) return -1;
+    return typeof va==='string' ? (bSortAsc?va.localeCompare(vb,'zh'):vb.localeCompare(va,'zh')) : (bSortAsc?va-vb:vb-va);
   });
   return rows;
 }
 function renderBoardTable(){
-  const rows=getFilteredBoards();
-  const szVal=$('bsz').value;
+  const rows=getFilteredBoards(), szVal=$('bsz').value;
   const ps=szVal==='all'?Math.max(1,rows.length):Number(szVal);
-  bPages=Math.max(1,Math.ceil(rows.length/ps));
-  bPage=Math.min(Math.max(1,bPage),bPages);
-  const sub=rows.slice((bPage-1)*ps, bPage*ps);
-  const curBf=$('bf').value;
-
-  $('btbody').innerHTML=sub.map(r=>{
-    const sel=(curBf!=='' && Number(curBf)===r.bi)?' sel':'';
-    return `<tr class="clickable${sel}" data-bi="${r.bi}">
-      <td><b>${esc(r.name)}</b> <span class="sub">${esc(r.code)}</span></td>
-      <td>${esc(r.cat)}</td>
-      <td class="n">${r.totalCnt}</td>
-      <td class="n">${r.hitCnt}</td>
-      <td class="n">${fmt(r.hitPct,1)}%</td>
-      <td class="n">${r.recN}</td>
-      <td class="n"><span class="inc">${r.incN}</span> / <span class="dec">${r.decN}</span></td>
-      <td class="n ${r.net>0?'inc':(r.net<0?'dec':'')}">${r.net>0?'+':''}${fmt(r.net,1)}</td>
-      <td class="n">${fmt(r.incAmt,1)}</td>
-      <td class="n">${fmt(r.decAmt,1)}</td>
-      <td class="n"><span class="inc">${r.incStocks}</span> / <span class="dec">${r.decStocks}</span></td>
-      <td class="n">${r.avgFp!=null?fmt(r.avgFp,2)+'%':'—'}</td>
-    </tr>`;
-  }).join('');
+  bPages=Math.max(1,Math.ceil(rows.length/ps)); bPage=Math.min(Math.max(1,bPage),bPages);
+  $('btbody').innerHTML=rows.slice((bPage-1)*ps,bPage*ps).map(r=>`<tr class="clickable${gBoard===r.bi?' sel':''}" data-bi="${r.bi}">
+    <td><b>${esc(r.name)}</b> <span class="sub">${esc(r.code)}</span></td><td>${esc(r.cat)}</td>
+    <td class="n">${r.totalCnt}</td><td class="n">${r.hitCnt}</td><td class="n">${fmt(r.hitPct,1)}%</td>
+    <td class="n">${r.recN}</td><td class="n"><span class="inc">${r.incN}</span> / <span class="dec">${r.decN}</span></td>
+    <td class="n ${r.net>0?'inc':(r.net<0?'dec':'')}">${r.net>0?'+':''}${fmt(r.net,1)}</td>
+    <td class="n">${fmt(r.incAmt,1)}</td><td class="n">${fmt(r.decAmt,1)}</td>
+    <td class="n"><span class="inc">${r.incStocks}</span> / <span class="dec">${r.decStocks}</span></td>
+    <td class="n">${r.avgFp!=null?fmt(r.avgFp,2)+'%':'—'}</td></tr>`).join('');
   $('bpinfo').textContent=`第 ${bPage} / ${bPages} 页 · 共 ${fmt(rows.length)} 个板块`;
-  $('bp0').disabled=$('bp1').disabled=(bPage<=1);
-  $('bp2').disabled=$('bp3').disabled=(bPage>=bPages);
+  $('bp0').disabled=$('bp1').disabled=(bPage<=1); $('bp2').disabled=$('bp3').disabled=(bPage>=bPages);
 }
-
-$('bCatBtns').onclick=e=>{
-  const btn=e.target.closest('[data-cat]'); if(!btn) return;
-  bCat=btn.dataset.cat; bPage=1;
-  document.querySelectorAll('#bCatBtns button').forEach(b=>b.classList.toggle('on',b===btn));
-  recomputeAll();
-};
 $('bq').oninput=()=>{bPage=1;renderBoardTable();};
 $('bsz').onchange=()=>{bPage=1;renderBoardTable();};
-$('bp0').onclick=()=>{bPage=1;renderBoardTable();};
-$('bp1').onclick=()=>{bPage=Math.max(1,bPage-1);renderBoardTable();};
-$('bp2').onclick=()=>{bPage=Math.min(bPages,bPage+1);renderBoardTable();};
-$('bp3').onclick=()=>{bPage=bPages;renderBoardTable();};
-$('btbody').onclick=e=>{
-  const tr=e.target.closest('tr[data-bi]'); if(!tr) return;
-  const bi=tr.dataset.bi;
-  $('bf').value=($('bf').value===bi)?'':bi;
-  syncBoardLock(); renderBoardTable(); page=1; filterDetail();
-  if($('bf').value!=='') $('detailCard').scrollIntoView({behavior:'smooth',block:'start'});
-};
+$('bp0').onclick=()=>{bPage=1;renderBoardTable();}; $('bp1').onclick=()=>{bPage=Math.max(1,bPage-1);renderBoardTable();};
+$('bp2').onclick=()=>{bPage=Math.min(bPages,bPage+1);renderBoardTable();}; $('bp3').onclick=()=>{bPage=bPages;renderBoardTable();};
+$('btbody').onclick=e=>{ const tr=e.target.closest('tr[data-bi]'); if(tr) setGlobalBoard(Number(tr.dataset.bi),'detailCard'); };
 
-/* ---------- 上市公司股份回购 ---------- */
+// Tab 1 明细表
+const HEAD=[
+  ['公告日','date'],['代码','code'],['名称','name'],['所属板块','boards'],['股东','holder'],
+  ['类型','type'],['方向','direction'],['变动数量(股)','qty'],['占总股本%','pct_total'],
+  ['估算金额(万)','amt'],['变动后占总股本%','after_pct_total']
+];
+function drawHead(){
+  $('thead').innerHTML=HEAD.map(([t,k])=>`<th data-k="${k}">${t}${sortKey===k?(sortOrder==='asc'?' ▲':' ▼'):''}</th>`).join('');
+  document.querySelectorAll('#thead th').forEach(th=>th.onclick=()=>{
+    const k=th.dataset.k; if(k==='boards') return;
+    sortOrder=(sortKey===k&&sortOrder==='desc')?'asc':'desc'; sortKey=k; page=1; drawHead(); filterDetail();
+  });
+}
+function rowField(ri, key){
+  const r=D.rows[ri];
+  if(key==='date') return r[0]; if(key==='code') return D.stocks[r[1]][0]; if(key==='name') return D.stocks[r[1]][1];
+  if(key==='holder') return D.holders[r[2]]; if(key==='type') return D.types[r[3]]; if(key==='direction') return r[4];
+  if(key==='qty') return r[5]; if(key==='pct_total') return r[6]; if(key==='amt') return r[7]; if(key==='after_pct_total') return r[8];
+  return 0;
+}
+function filterDetail(){
+  const q=$('q').value.trim().toLowerCase(), dir=$('d').value, tp=$('t').value;
+  const tpIdx=tp===''?-1:D.types.indexOf(tp);
+  dRowsAll=[];
+  for(const ri of winIdx){
+    const r=D.rows[ri];
+    if(dir!=='' && r[4]!==Number(dir)) continue;
+    if(tpIdx!==-1 && r[3]!==tpIdx) continue;
+    const st=D.stocks[r[1]];
+    if(gBoard!==-1 && !st[2].includes(gBoard)) continue;
+    if(q){
+      const match=st[0].toLowerCase().includes(q) || st[1].toLowerCase().includes(q) ||
+        D.holders[r[2]].toLowerCase().includes(q) || st[2].some(bi=>D.boards[bi][1].toLowerCase().includes(q));
+      if(!match) continue;
+    }
+    dRowsAll.push(ri);
+  }
+  const asc=sortOrder==='asc';
+  dRowsAll.sort((ia,ib)=>{
+    const va=rowField(ia,sortKey), vb=rowField(ib,sortKey);
+    if(va==null && vb==null) return 0; if(va==null) return 1; if(vb==null) return -1;
+    return typeof va==='string' ? (asc?va.localeCompare(vb,'zh'):vb.localeCompare(va,'zh')) : (asc?va-vb:vb-va);
+  });
+  renderDetail();
+}
+function rowHtml(ri){
+  const r=D.rows[ri], st=D.stocks[r[1]];
+  const bTags=st[2].slice(0,3).map(bi=>`<span class="tag" data-jump="${bi}">${esc(D.boards[bi][1])}</span>`).join('')+
+    (st[2].length>3?`<span class="sub">+${st[2].length-3}</span>`:'');
+  return `<tr><td>${D.dates[r[0]]}</td><td>${st[0]}</td><td>${esc(st[1])}</td><td>${bTags||'<span class="sub">—</span>'}</td>
+    <td>${esc(D.holders[r[2]])}</td><td>${esc(D.types[r[3]])}</td>
+    <td class="${r[4]===1?'inc':'dec'}">${r[4]===1?'增持':'减持'}</td>
+    <td class="n">${fmt(r[5],0)}</td><td class="n">${fmt(r[6],3)}</td>
+    <td class="n">${fmt(r[7],1)}</td><td class="n">${fmt(r[8],2)}</td></tr>`;
+}
+function renderDetail(){
+  const szVal=$('sz').value, total=dRowsAll.length;
+  if(szVal==='all'){
+    pages=1; page=1;
+    const initEnd=Math.min(total, ALL_CHUNK);
+    $('tbody').innerHTML=dRowsAll.slice(0,initEnd).map(rowHtml).join('');
+    dRendered=initEnd; updateAllLoadBar(total);
+    $('pinfo').textContent=`全部模式 · 已加载 ${fmt(dRendered)} / ${fmt(total)} 条`;
+    $('p0').disabled=$('p1').disabled=$('p2').disabled=$('p3').disabled=true;
+    $('jumpBox').style.display='none'; $('dtw').scrollTop=0;
+  } else {
+    const ps=Number(szVal);
+    pages=Math.max(1,Math.ceil(total/ps)); page=Math.min(Math.max(1,page),pages);
+    const sub=dRowsAll.slice((page-1)*ps,page*ps);
+    $('tbody').innerHTML=sub.map(rowHtml).join(''); dRendered=sub.length;
+    $('dLoadBar').style.display='none';
+    $('pinfo').textContent=`第 ${page} / ${pages} 页 · 共 ${fmt(total)} 条`;
+    $('p0').disabled=$('p1').disabled=(page<=1); $('p2').disabled=$('p3').disabled=(page>=pages);
+    $('jumpBox').style.display=''; $('pjump').max=pages;
+  }
+}
+function updateAllLoadBar(total){
+  const bar=$('dLoadBar');
+  if($('sz').value!=='all' || dRendered>=total){
+    if(total>0 && $('sz').value==='all'){ bar.style.display=''; bar.innerHTML=`已显示全部 ${fmt(total)} 条匹配记录`; }
+    else bar.style.display='none';
+    return;
+  }
+  bar.style.display='';
+  bar.innerHTML=`已渲染 ${fmt(dRendered)} / ${fmt(total)} 条 · 向下滚动自动加载 · <button id="loadAllNow" style="padding:2px 8px;font-size:12px">立即渲染全部</button>`;
+  $('loadAllNow').onclick=()=>{
+    $('tbody').insertAdjacentHTML('beforeend', dRowsAll.slice(dRendered).map(rowHtml).join(''));
+    dRendered=total; $('pinfo').textContent=`全部模式 · 已加载 ${fmt(dRendered)} / ${fmt(total)} 条`; updateAllLoadBar(total);
+  };
+}
+$('dtw').onscroll=()=>{
+  if($('sz').value!=='all' || dRendered>=dRowsAll.length) return;
+  const el=$('dtw');
+  if(el.scrollTop+el.clientHeight>=el.scrollHeight-80){
+    const nextEnd=Math.min(dRowsAll.length, dRendered+ALL_CHUNK);
+    $('tbody').insertAdjacentHTML('beforeend', dRowsAll.slice(dRendered,nextEnd).map(rowHtml).join(''));
+    dRendered=nextEnd; $('pinfo').textContent=`全部模式 · 已加载 ${fmt(dRendered)} / ${fmt(dRowsAll.length)} 条`; updateAllLoadBar(dRowsAll.length);
+  }
+};
+$('tbody').onclick=e=>{ const t=e.target.closest('[data-jump]'); if(t) setGlobalBoard(Number(t.dataset.jump)); };
+$('p0').onclick=()=>{page=1;renderDetail();}; $('p1').onclick=()=>{page=Math.max(1,page-1);renderDetail();};
+$('p2').onclick=()=>{page=Math.min(pages,page+1);renderDetail();}; $('p3').onclick=()=>{page=pages;renderDetail();};
+$('pgo').onclick=()=>{const v=Number($('pjump').value); if(v>=1){page=Math.min(pages,Math.floor(v));renderDetail();}};
+let tm; $('q').oninput=()=>{clearTimeout(tm);tm=setTimeout(()=>{page=1;filterDetail();},220);};
+['d','t'].forEach(i=>$(i).onchange=()=>{page=1;filterDetail();});
+$('sz').onchange=()=>{page=1;renderDetail();};
+
+/* ==================== Tab 2: 上市公司股份回购 ==================== */
+function renderTabRp(){
+  const rp=D.rp;
+  if(!rp || !rp.rows || !rp.rows.length){
+    $('rpKpis').innerHTML='<div class="kpi"><div class="kl">提示</div><div class="kv">暂无回购数据</div></div>';
+    return;
+  }
+  let doneAmt=0, doingN=0, doneN=0, recN=0;
+  const stockSet=new Set(), sAgg=new Map(), trendMap=new Map();
+  const gran=getGran();
+  const stAgg=rp.statuses.map(()=>({amt:0,n:0}));
+
+  for(const ri of rpWinIdx){
+    const r=rp.rows[ri], si=r[1];
+    if(!stockInBoard(si)) continue;
+    const dStr=rp.dates[r[0]], stIdx=r[2], stName=rp.statuses[stIdx]||'', amt=r[5]||0;
+    recN++; stockSet.add(si); doneAmt+=amt;
+    if(stName==='实施中') doingN++; else if(stName==='完成实施') doneN++;
+    const bk=getBucketKey(dStr, gran);
+    let tb=trendMap.get(bk); if(!tb){ tb={n:0,amt:0}; trendMap.set(bk,tb); }
+    tb.n++; tb.amt+=amt;
+    stAgg[stIdx].amt+=amt; stAgg[stIdx].n++;
+    if(amt>0){ let sa=sAgg.get(si); if(!sa){sa={amt:0,n:0};sAgg.set(si,sa);} sa.amt+=amt; sa.n++; }
+  }
+  $('rpKpis').innerHTML=
+    kpiHtml('回购公告记录',fmt(recN))+
+    kpiHtml('涉及公司数',fmt(stockSet.size))+
+    kpiHtml('已回购金额(亿元)',fmt(doneAmt/1e4,2),AMBER)+
+    kpiHtml('实施中 / 已完成',`${fmt(doingN)} / ${fmt(doneN)}`,BLUE);
+
+  const tKeys=Array.from(trendMap.keys()).sort();
+  $('rpTrendTitle').textContent=`股份回购趋势 (按${gran}汇总)`;
+  Plotly.react('rpTrend',[
+    {type:'bar',x:tKeys,y:tKeys.map(k=>trendMap.get(k).n),name:'回购公告数',marker:{color:BLUE},opacity:.8},
+    {type:'scatter',mode:'lines+markers',x:tKeys,y:tKeys.map(k=>+(trendMap.get(k).amt/1e4).toFixed(4)),name:'已回购金额(亿元,右轴)',yaxis:'y2',line:{color:AMBER,width:2}}
+  ],lay({height:340,
+    xaxis:{type:'date',tickformat:'%Y-%m-%d',hoverformat:'%Y-%m-%d',gridcolor:GRID},
+    yaxis:{title:'公告数',gridcolor:GRID},
+    yaxis2:{title:'亿元',overlaying:'y',side:'right',showgrid:false,zeroline:false}}),CFG);
+
+  // 板块回购汇总
+  recomputeRpBoards();
+
+  hbar('rpStockTop', Array.from(sAgg.entries()).sort((a,b)=>b[1].amt-a[1].amt).slice(0,15).map(([si,v])=>({
+    label:`${D.stocks[si][1]}(${D.stocks[si][0]})`,v:v.amt,
+    tip:`${D.stocks[si][1]}(${D.stocks[si][0]})<br>已回购 ${fmt(v.amt,1)} 万元<br>记录 ${v.n} 条`
+  })), AMBER);
+
+  const sl=lay({height:300,xaxis:{gridcolor:GRID},yaxis:{gridcolor:GRID},showlegend:false});
+  Plotly.react('rpStAmt',[{type:'bar',x:rp.statuses,y:stAgg.map(x=>x.amt),marker:{color:AMBER}}],sl,CFG);
+  Plotly.react('rpStCnt',[{type:'bar',x:rp.statuses,y:stAgg.map(x=>x.n),marker:{color:BLUE}}],sl,CFG);
+
+  filterRepurchase();
+}
+
+function recomputeRpBoards(){
+  if(!D.boards.length){ $('rpBoardSection').style.display='none'; return; }
+  $('rpBoardSection').style.display='';
+  rpbRowsAll=[];
+  for(let bi=0;bi<D.boards.length;bi++){
+    const b=D.boards[bi], cat=D.cats[b[2]]||'';
+    if(gCat && cat!==gCat) continue;
+    let amt=0, hit=0, recN=0, doing=0, done=0;
+    for(const si of b[5]){
+      const ra=rpStockAggAll.get(si); if(!ra) continue;
+      hit++; amt+=ra.amt; recN+=ra.n; doing+=ra.doing; done+=ra.done;
+    }
+    const totalCnt=b[3]||0;
+    rpbRowsAll.push({bi,code:b[0],name:b[1],cat,totalCnt,hit,hitPct:totalCnt?(hit/totalCnt*100):0,recN,doing,done,amt});
+  }
+  hbar('rpBoardTop', rpbRowsAll.filter(x=>x.amt>0).sort((a,b)=>b.amt-a.amt).slice(0,15).map(x=>({
+    label:`${x.name}(${x.cat})`,v:x.amt,
+    tip:`${x.name} [${x.cat}]<br>已回购 ${fmt(x.amt,1)} 万元<br>涉及 ${x.hit}/${x.totalCnt} 股 · 记录 ${x.recN} 条`
+  })), BLUE);
+  renderRpBoardTable();
+}
+const RPB_HEAD=[
+  ['板块名称','name'],['类别','cat'],['成分股','totalCnt'],['回购股数','hit'],['覆盖占比%','hitPct'],
+  ['公告记录','recN'],['实施中','doing'],['已完成','done'],['已回购金额(万)','amt']
+];
+function drawRpbHead(){
+  $('rpbthead').innerHTML=RPB_HEAD.map(([t,k])=>`<th data-rbk="${k}">${t}${rpbSortKey===k?(rpbSortAsc?' ▲':' ▼'):''}</th>`).join('');
+  document.querySelectorAll('#rpbthead th').forEach(th=>th.onclick=()=>{
+    const k=th.dataset.rbk; rpbSortAsc=(rpbSortKey===k)?!rpbSortAsc:false; rpbSortKey=k; rpbPage=1; drawRpbHead(); renderRpBoardTable();
+  });
+}
+function getFilteredRpBoards(){
+  const q=$('rpbq').value.trim().toLowerCase();
+  const rows=rpbRowsAll.filter(r=>!q || r.name.toLowerCase().includes(q) || r.code.toLowerCase().includes(q));
+  rows.sort((a,b)=>{
+    const va=a[rpbSortKey], vb=b[rpbSortKey];
+    if(va==null && vb==null) return 0; if(va==null) return 1; if(vb==null) return -1;
+    return typeof va==='string' ? (rpbSortAsc?va.localeCompare(vb,'zh'):vb.localeCompare(va,'zh')) : (rpbSortAsc?va-vb:vb-va);
+  });
+  return rows;
+}
+function renderRpBoardTable(){
+  const rows=getFilteredRpBoards(), szVal=$('rpbsz').value;
+  const ps=szVal==='all'?Math.max(1,rows.length):Number(szVal);
+  rpbPages=Math.max(1,Math.ceil(rows.length/ps)); rpbPage=Math.min(Math.max(1,rpbPage),rpbPages);
+  $('rpbtbody').innerHTML=rows.slice((rpbPage-1)*ps,rpbPage*ps).map(r=>`<tr class="clickable${gBoard===r.bi?' sel':''}" data-bi="${r.bi}">
+    <td><b>${esc(r.name)}</b> <span class="sub">${esc(r.code)}</span></td><td>${esc(r.cat)}</td>
+    <td class="n">${r.totalCnt}</td><td class="n">${r.hit}</td><td class="n">${fmt(r.hitPct,1)}%</td>
+    <td class="n">${r.recN}</td><td class="n inc">${r.doing}</td><td class="n dec">${r.done}</td>
+    <td class="n rp"><b>${fmt(r.amt,1)}</b></td></tr>`).join('');
+  $('rpbpinfo').textContent=`第 ${rpbPage} / ${rpbPages} 页 · 共 ${fmt(rows.length)} 个板块`;
+  $('rpbp0').disabled=$('rpbp1').disabled=(rpbPage<=1); $('rpbp2').disabled=$('rpbp3').disabled=(rpbPage>=rpbPages);
+}
+$('rpbq').oninput=()=>{rpbPage=1;renderRpBoardTable();};
+$('rpbsz').onchange=()=>{rpbPage=1;renderRpBoardTable();};
+$('rpbp0').onclick=()=>{rpbPage=1;renderRpBoardTable();}; $('rpbp1').onclick=()=>{rpbPage=Math.max(1,rpbPage-1);renderRpBoardTable();};
+$('rpbp2').onclick=()=>{rpbPage=Math.min(rpbPages,rpbPage+1);renderRpBoardTable();}; $('rpbp3').onclick=()=>{rpbPage=rpbPages;renderRpBoardTable();};
+$('rpbtbody').onclick=e=>{ const tr=e.target.closest('tr[data-bi]'); if(tr) setGlobalBoard(Number(tr.dataset.bi),'rpDetailCard'); };
+
+// Tab 2 回购明细表
 const RP_HEAD=[
   ['最新公告日','date'],['回购起始日','start_date'],['代码','code'],['名称','name'],
   ['所属板块','boards'],['实施进度','status'],['已回购金额(万)','done_amt'],
@@ -1103,97 +1523,26 @@ function drawRpHead(){
   $('rpthead').innerHTML=RP_HEAD.map(([t,k])=>`<th data-rk="${k}">${t}${rpSortKey===k?(rpSortAsc?' ▲':' ▼'):''}</th>`).join('');
   document.querySelectorAll('#rpthead th').forEach(th=>th.onclick=()=>{
     const k=th.dataset.rk; if(k==='boards'||k==='done_px') return;
-    rpSortAsc=(rpSortKey===k)?!rpSortAsc:false;
-    rpSortKey=k; rpPage=1; drawRpHead(); filterRepurchase();
+    rpSortAsc=(rpSortKey===k)?!rpSortAsc:false; rpSortKey=k; rpPage=1; drawRpHead(); filterRepurchase();
   });
-}
-function recomputeRepurchase(){
-  const rp=D.rp;
-  if(!rp || !rp.rows || !rp.rows.length){
-    $('rpSection').style.display='none';
-    return;
-  }
-  $('rpSection').style.display='';
-  const sIdx=rp.dates.findIndex(d=>d>=start);
-  let eIdx=-1;
-  for(let i=rp.dates.length-1;i>=0;i--){ if(rp.dates[i]<=end){eIdx=i;break;} }
-  rpWinIdx=[];
-  if(sIdx!==-1 && eIdx!==-1 && sIdx<=eIdx){
-    for(let i=0;i<rp.rows.length;i++){
-      const di=rp.rows[i][0];
-      if(di>=sIdx && di<=eIdx) rpWinIdx.push(i);
-    }
-  }
-  let doneAmt=0, doingN=0, doneN=0;
-  const stockSet=new Set();
-  const sAgg=new Map();
-  for(const ri of rpWinIdx){
-    const r=rp.rows[ri]; // [dateIdx, stockIdx, statusIdx, startDate, doneQty, doneAmtWan, planMinWan, planMaxWan, donePxMin, donePxMax, pctMax, planPx]
-    const si=r[1], stName=rp.statuses[r[2]]||'', amt=r[5]||0;
-    stockSet.add(si);
-    doneAmt+=amt;
-    if(stName==='实施中') doingN++;
-    else if(stName==='完成实施') doneN++;
-    if(amt>0){
-      let sa=sAgg.get(si);
-      if(!sa){ sa={amt:0,n:0}; sAgg.set(si,sa); }
-      sa.amt+=amt; sa.n++;
-    }
-  }
-  const kpi=(l,v,c)=>`<div class="kpi"><div class="kl">${l}</div><div class="kv" ${c?`style="color:${c}"`:''}>${v}</div></div>`;
-  $('rpKpis').innerHTML=
-    kpi('回购记录',fmt(rpWinIdx.length))+
-    kpi('涉及公司数',fmt(stockSet.size))+
-    kpi('已回购金额(亿元)',fmt(doneAmt/1e4,2),RED)+
-    kpi('实施中 / 已完成',`${fmt(doingN)} / ${fmt(doneN)}`,BLUE);
-  const rpTopS=Array.from(sAgg.entries()).sort((a,b)=>b[1].amt-a[1].amt).slice(0,15).map(([si,v])=>({
-    label:`${D.stocks[si][1]}(${D.stocks[si][0]})`,v:v.amt,
-    tip:`${D.stocks[si][1]}(${D.stocks[si][0]})<br>已回购 ${fmt(v.amt,1)} 万元<br>记录 ${v.n} 条`
-  }));
-  hbar('rpStockTop',rpTopS,RED);
-
-  const bItems=[];
-  for(let bi=0;bi<D.boards.length;bi++){
-    const b=D.boards[bi], cat=D.cats[b[2]]||'';
-    if(bCat && cat!==bCat) continue;
-    let amt=0, hit=0;
-    for(const si of b[5]){
-      const sa=sAgg.get(si);
-      if(sa){ amt+=sa.amt; hit++; }
-    }
-    if(amt>0) bItems.push({label:`${b[1]}(${cat})`,v:amt,tip:`${b[1]} [${cat}]<br>已回购 ${fmt(amt,1)} 万元<br>涉及 ${hit} 股`});
-  }
-  bItems.sort((a,b)=>b.v-a.v);
-  hbar('rpBoardTop',bItems.slice(0,15),BLUE);
-  rpPage=1; filterRepurchase();
 }
 function rpField(ri,key){
   const r=D.rp.rows[ri];
-  if(key==='date') return r[0];
-  if(key==='start_date') return r[3];
-  if(key==='code') return D.stocks[r[1]][0];
-  if(key==='name') return D.stocks[r[1]][1];
-  if(key==='status') return D.rp.statuses[r[2]]||'';
-  if(key==='done_amt') return r[5];
-  if(key==='done_qty') return r[4];
-  if(key==='plan_max') return r[7];
-  if(key==='plan_px') return r[11];
-  if(key==='pct_max') return r[10];
-  return 0;
+  if(key==='date') return r[0]; if(key==='start_date') return r[3]; if(key==='code') return D.stocks[r[1]][0];
+  if(key==='name') return D.stocks[r[1]][1]; if(key==='status') return D.rp.statuses[r[2]]||'';
+  if(key==='done_amt') return r[5]; if(key==='done_qty') return r[4]; if(key==='plan_max') return r[7];
+  if(key==='plan_px') return r[11]; if(key==='pct_max') return r[10]; return 0;
 }
 function filterRepurchase(){
   const rp=D.rp; if(!rp||!rp.rows) return;
-  const q=$('rpq').value.trim().toLowerCase();
-  const stf=$('rpStatus').value;
-  const bf=$('rpBoard').value;
+  const q=$('rpq').value.trim().toLowerCase(), stf=$('rpStatus').value;
   const stIdx=stf===''?-1:Number(stf);
-  const bfNum=bf===''?-1:Number(bf);
   rpRowsAll=[];
   for(const ri of rpWinIdx){
     const r=rp.rows[ri];
     if(stIdx!==-1 && r[2]!==stIdx) continue;
     const st=D.stocks[r[1]];
-    if(bfNum!==-1 && !st[2].includes(bfNum)) continue;
+    if(gBoard!==-1 && !st[2].includes(gBoard)) continue;
     if(q){
       const hit=st[0].toLowerCase().includes(q) || st[1].toLowerCase().includes(q) ||
         st[2].some(bi=>D.boards[bi][1].toLowerCase().includes(q));
@@ -1203,284 +1552,249 @@ function filterRepurchase(){
   }
   rpRowsAll.sort((ia,ib)=>{
     const va=rpField(ia,rpSortKey), vb=rpField(ib,rpSortKey);
-    if(va==null && vb==null) return 0;
-    if(va==null) return 1; if(vb==null) return -1;
-    if(typeof va==='string') return rpSortAsc?va.localeCompare(vb,'zh'):vb.localeCompare(va,'zh');
-    return rpSortAsc?va-vb:vb-va;
+    if(va==null && vb==null) return 0; if(va==null) return 1; if(vb==null) return -1;
+    return typeof va==='string' ? (rpSortAsc?va.localeCompare(vb,'zh'):vb.localeCompare(va,'zh')) : (rpSortAsc?va-vb:vb-va);
   });
   renderRepurchaseTable();
 }
 function renderRepurchaseTable(){
-  const rp=D.rp;
-  const szVal=$('rpsz').value;
+  const rp=D.rp, szVal=$('rpsz').value;
   const ps=szVal==='all'?Math.max(1,rpRowsAll.length):Number(szVal);
-  rpPages=Math.max(1,Math.ceil(rpRowsAll.length/ps));
-  rpPage=Math.min(Math.max(1,rpPage),rpPages);
-  const sub=rpRowsAll.slice((rpPage-1)*ps, rpPage*ps);
-  $('rptbody').innerHTML=sub.map(ri=>{
+  rpPages=Math.max(1,Math.ceil(rpRowsAll.length/ps)); rpPage=Math.min(Math.max(1,rpPage),rpPages);
+  $('rptbody').innerHTML=rpRowsAll.slice((rpPage-1)*ps,rpPage*ps).map(ri=>{
     const r=rp.rows[ri], st=D.stocks[r[1]], stName=rp.statuses[r[2]]||'';
     const bTags=st[2].slice(0,2).map(bi=>`<span class="tag" data-rpjump="${bi}">${esc(D.boards[bi][1])}</span>`).join('')+
       (st[2].length>2?`<span class="sub">+${st[2].length-2}</span>`:'');
     const pxStr=(r[8]!=null&&r[9]!=null)?`${fmt(r[8],2)} ~ ${fmt(r[9],2)}`:(r[8]!=null?fmt(r[8],2):'—');
     const cls=stName==='实施中'?'inc':(stName==='完成实施'?'dec':'');
-    return `<tr>
-      <td>${rp.dates[r[0]]}</td>
-      <td>${esc(r[3]||'—')}</td>
-      <td>${st[0]}</td>
-      <td>${esc(st[1])}</td>
-      <td>${bTags||'<span class="sub">—</span>'}</td>
-      <td class="${cls}">${esc(stName)}</td>
-      <td class="n">${r[5]!=null?fmt(r[5],1):'—'}</td>
-      <td class="n">${r[4]!=null?fmt(r[4],0):'—'}</td>
-      <td class="n">${pxStr}</td>
-      <td class="n">${r[7]!=null?fmt(r[7],1):'—'}</td>
-      <td class="n">${r[11]!=null?fmt(r[11],2):'—'}</td>
-      <td class="n">${r[10]!=null?fmt(r[10],3):'—'}</td>
-    </tr>`;
+    return `<tr><td>${rp.dates[r[0]]}</td><td>${esc(r[3]||'—')}</td><td>${st[0]}</td><td>${esc(st[1])}</td>
+      <td>${bTags||'<span class="sub">—</span>'}</td><td class="${cls}">${esc(stName)}</td>
+      <td class="n">${r[5]!=null?fmt(r[5],1):'—'}</td><td class="n">${r[4]!=null?fmt(r[4],0):'—'}</td>
+      <td class="n">${pxStr}</td><td class="n">${r[7]!=null?fmt(r[7],1):'—'}</td>
+      <td class="n">${r[11]!=null?fmt(r[11],2):'—'}</td><td class="n">${r[10]!=null?fmt(r[10],3):'—'}</td></tr>`;
   }).join('');
   $('rppinfo').textContent=`第 ${rpPage} / ${rpPages} 页 · 共 ${fmt(rpRowsAll.length)} 条`;
-  $('rpp0').disabled=$('rpp1').disabled=(rpPage<=1);
-  $('rpp2').disabled=$('rpp3').disabled=(rpPage>=rpPages);
+  $('rpp0').disabled=$('rpp1').disabled=(rpPage<=1); $('rpp2').disabled=$('rpp3').disabled=(rpPage>=rpPages);
 }
 let rptm; $('rpq').oninput=()=>{clearTimeout(rptm);rptm=setTimeout(()=>{rpPage=1;filterRepurchase();},220);};
-['rpStatus','rpBoard'].forEach(i=>$(i).onchange=()=>{rpPage=1;filterRepurchase();});
+$('rpStatus').onchange=()=>{rpPage=1;filterRepurchase();};
 $('rpsz').onchange=()=>{rpPage=1;renderRepurchaseTable();};
-$('rpp0').onclick=()=>{rpPage=1;renderRepurchaseTable();};
-$('rpp1').onclick=()=>{rpPage=Math.max(1,rpPage-1);renderRepurchaseTable();};
-$('rpp2').onclick=()=>{rpPage=Math.min(rpPages,rpPage+1);renderRepurchaseTable();};
-$('rpp3').onclick=()=>{rpPage=rpPages;renderRepurchaseTable();};
-$('rptbody').onclick=e=>{
-  const tag=e.target.closest('[data-rpjump]'); if(!tag) return;
-  $('rpBoard').value=tag.dataset.rpjump; rpPage=1; filterRepurchase();
-};
-$('rpExp').onclick=()=>{
-  const rp=D.rp;
-  const header=['最新公告日','回购起始日','代码','名称','所属板块','实施进度','已回购金额(万元)','已回购股数','已回购最低价(元)','已回购最高价(元)','计划金额下限(万元)','计划金额上限(万元)','计划价格上限(元)','占总股本上限(%)'];
-  const rows=rpRowsAll.map(ri=>{
-    const r=rp.rows[ri], st=D.stocks[r[1]];
-    return [rp.dates[r[0]], r[3]||'', st[0], st[1], st[2].map(bi=>D.boards[bi][1]).join('|'),
-      rp.statuses[r[2]]||'', r[5]??'', r[4]??'', r[8]??'', r[9]??'', r[6]??'', r[7]??'', r[11]??'', r[10]??''];
-  });
-  downloadCsv(`repurchase_${start}_${end}.csv`, header, rows);
-};
+$('rpp0').onclick=()=>{rpPage=1;renderRepurchaseTable();}; $('rpp1').onclick=()=>{rpPage=Math.max(1,rpPage-1);renderRepurchaseTable();};
+$('rpp2').onclick=()=>{rpPage=Math.min(rpPages,rpPage+1);renderRepurchaseTable();}; $('rpp3').onclick=()=>{rpPage=rpPages;renderRepurchaseTable();};
+$('rptbody').onclick=e=>{ const t=e.target.closest('[data-rpjump]'); if(t) setGlobalBoard(Number(t.dataset.rpjump)); };
 
-/* ---------- 明细表(全量客户端分页 + 滚动增量全量) ---------- */
-const HEAD=[
-  ['公告日','date'],['代码','code'],['名称','name'],['所属板块','boards'],['股东','holder'],
-  ['类型','type'],['方向','direction'],['变动数量(股)','qty'],['占总股本%','pct_total'],
-  ['估算金额(万)','amt'],['变动后占总股本%','after_pct_total']
+/* ==================== Tab 3: 增减持 + 回购全景 ==================== */
+function renderTabAll(){
+  const allS=new Set([...stockAggAll.keys(), ...rpStockAggAll.keys()]);
+  let gNet=0, rpAmt=0, cntAll=0, rpOnly=0;
+  const sList=[];
+  for(const si of allS){
+    if(!stockInBoard(si)) continue;
+    const ga=stockAggAll.get(si), ra=rpStockAggAll.get(si);
+    const incAmt=ga?ga.incAmt:0, decAmt=ga?ga.decAmt:0, net=ga?ga.net:0, rep=ra?ra.amt:0;
+    const comb=net+rep;
+    gNet+=net; rpAmt+=rep; cntAll++;
+    if(!ga && ra) rpOnly++;
+    const tag = (ga && ra)?'both':(ra?'rp_only':'ggcg_only');
+    sList.push({
+      si, code:D.stocks[si][0], name:D.stocks[si][1], tag,
+      incAmt, decAmt, net, rep, comb,
+      rpSt: ra ? Array.from(ra.statuses).join('/') : ''
+    });
+  }
+  const combTotal=gNet+rpAmt;
+  $('allKpis').innerHTML=
+    kpiHtml('股东估算净额(亿元)',(gNet>=0?'+':'')+fmt(gNet/1e4,2),gNet>=0?RED:GREEN)+
+    kpiHtml('公司已回购(亿元)',fmt(rpAmt/1e4,2),AMBER)+
+    kpiHtml('综合净流入(亿元)',(combTotal>=0?'+':'')+fmt(combTotal/1e4,2),combTotal>=0?RED:GREEN)+
+    kpiHtml('涉及股票数(合并)',fmt(cntAll))+
+    kpiHtml('仅回购无增减持家数',fmt(rpOnly),BLUE);
+
+  // 板块综合
+  abRowsAll=[];
+  for(let bi=0;bi<D.boards.length;bi++){
+    const b=D.boards[bi], cat=D.cats[b[2]]||'';
+    if(gCat && cat!==gCat) continue;
+    let incAmt=0, decAmt=0, net=0, rep=0, hit=0;
+    for(const si of b[5]){
+      const ga=stockAggAll.get(si), ra=rpStockAggAll.get(si);
+      if(!ga && !ra) continue;
+      hit++;
+      if(ga){ incAmt+=ga.incAmt; decAmt+=ga.decAmt; net+=ga.net; }
+      if(ra){ rep+=ra.amt; }
+    }
+    abRowsAll.push({bi,code:b[0],name:b[1],cat,totalCnt:b[3]||0,hit,incAmt,decAmt,net,rep,comb:net+rep});
+  }
+  const topB=abRowsAll.filter(x=>x.comb>0).sort((a,b)=>b.comb-a.comb).slice(0,15).reverse();
+  Plotly.react('allBTop',[
+    {type:'bar',orientation:'h',y:topB.map(x=>`${x.name}(${x.cat})`),x:topB.map(x=>x.net),name:'股东净额(万)',marker:{color:BLUE}},
+    {type:'bar',orientation:'h',y:topB.map(x=>`${x.name}(${x.cat})`),x:topB.map(x=>x.rep),name:'公司回购(万)',marker:{color:AMBER}}
+  ],lay({barmode:'relative',height:430,margin:{l:10,r:20,t:10,b:40},xaxis:{gridcolor:GRID},yaxis:{automargin:true}}),CFG);
+
+  const topS=sList.filter(x=>x.comb>0).sort((a,b)=>b.comb-a.comb).slice(0,15).reverse();
+  Plotly.react('allSTop',[
+    {type:'bar',orientation:'h',y:topS.map(x=>`${x.name}(${x.code})`),x:topS.map(x=>x.net),name:'股东净额(万)',marker:{color:BLUE}},
+    {type:'bar',orientation:'h',y:topS.map(x=>`${x.name}(${x.code})`),x:topS.map(x=>x.rep),name:'公司回购(万)',marker:{color:AMBER}}
+  ],lay({barmode:'relative',height:430,margin:{l:10,r:20,t:10,b:40},xaxis:{gridcolor:GRID},yaxis:{automargin:true}}),CFG);
+
+  renderAllBoardTable();
+  asRowsAll=sList;
+  renderAllStockTable();
+}
+const AB_HEAD=[
+  ['板块名称','name'],['类别','cat'],['成分股','totalCnt'],['涉及股数','hit'],
+  ['股东增持(万)','incAmt'],['股东减持(万)','decAmt'],['股东净额(万)','net'],
+  ['公司回购(万)','rep'],['综合净流入(万)','comb']
 ];
-function drawHead(){
-  $('thead').innerHTML=HEAD.map(([t,k])=>`<th data-k="${k}">${t}${sortKey===k?(sortOrder==='asc'?' ▲':' ▼'):''}</th>`).join('');
-  document.querySelectorAll('#thead th').forEach(th=>th.onclick=()=>{
-    const k=th.dataset.k; if(k==='boards') return;
-    sortOrder=(sortKey===k&&sortOrder==='desc')?'asc':'desc';
-    sortKey=k; page=1; drawHead(); filterDetail();
+function drawAbHead(){
+  $('abthead').innerHTML=AB_HEAD.map(([t,k])=>`<th data-abk="${k}">${t}${abSortKey===k?(abSortAsc?' ▲':' ▼'):''}</th>`).join('');
+  document.querySelectorAll('#abthead th').forEach(th=>th.onclick=()=>{
+    const k=th.dataset.abk; abSortAsc=(abSortKey===k)?!abSortAsc:false; abSortKey=k; abPage=1; drawAbHead(); renderAllBoardTable();
   });
 }
-
-function syncBoardLock(){
-  const v=$('bf').value;
-  if(v===''){ $('boardLockBadge').innerHTML=''; return; }
-  const b=D.boards[Number(v)];
-  $('boardLockBadge').innerHTML=`<span class="pill">已筛选板块：${esc(b[1])} (${esc(D.cats[b[2]])}) <b title="清除板块筛选" onclick="clearBoardFilter()">×</b></span>`;
+function getFilteredAb(){
+  const q=$('abq').value.trim().toLowerCase();
+  const rows=abRowsAll.filter(r=>!q || r.name.toLowerCase().includes(q) || r.code.toLowerCase().includes(q));
+  rows.sort((a,b)=>{
+    const va=a[abSortKey], vb=b[abSortKey];
+    return typeof va==='string' ? (abSortAsc?va.localeCompare(vb,'zh'):vb.localeCompare(va,'zh')) : (abSortAsc?va-vb:vb-va);
+  });
+  return rows;
 }
-window.clearBoardFilter=()=>{ $('bf').value=''; syncBoardLock(); renderBoardTable(); page=1; filterDetail(); };
-
-function rowField(ri, key){
-  const r=D.rows[ri];
-  if(key==='date') return r[0];
-  if(key==='code') return D.stocks[r[1]][0];
-  if(key==='name') return D.stocks[r[1]][1];
-  if(key==='holder') return D.holders[r[2]];
-  if(key==='type') return D.types[r[3]];
-  if(key==='direction') return r[4];
-  if(key==='qty') return r[5];
-  if(key==='pct_total') return r[6];
-  if(key==='amt') return r[7];
-  if(key==='after_pct_total') return r[8];
-  return 0;
+function renderAllBoardTable(){
+  const rows=getFilteredAb(), szVal=$('absz').value;
+  const ps=szVal==='all'?Math.max(1,rows.length):Number(szVal);
+  abPages=Math.max(1,Math.ceil(rows.length/ps)); abPage=Math.min(Math.max(1,abPage),abPages);
+  $('abtbody').innerHTML=rows.slice((abPage-1)*ps,abPage*ps).map(r=>`<tr class="clickable${gBoard===r.bi?' sel':''}" data-bi="${r.bi}">
+    <td><b>${esc(r.name)}</b> <span class="sub">${esc(r.code)}</span></td><td>${esc(r.cat)}</td>
+    <td class="n">${r.totalCnt}</td><td class="n">${r.hit}</td>
+    <td class="n">${fmt(r.incAmt,1)}</td><td class="n">${fmt(r.decAmt,1)}</td>
+    <td class="n ${r.net>0?'inc':(r.net<0?'dec':'')}">${r.net>0?'+':''}${fmt(r.net,1)}</td>
+    <td class="n rp">${fmt(r.rep,1)}</td>
+    <td class="n ${r.comb>0?'inc':(r.comb<0?'dec':'')}"><b>${r.comb>0?'+':''}${fmt(r.comb,1)}</b></td></tr>`).join('');
+  $('abpinfo').textContent=`第 ${abPage} / ${abPages} 页 · 共 ${fmt(rows.length)} 个板块`;
+  $('abp0').disabled=$('abp1').disabled=(abPage<=1); $('abp2').disabled=$('abp3').disabled=(abPage>=abPages);
 }
+$('abq').oninput=()=>{abPage=1;renderAllBoardTable();};
+$('absz').onchange=()=>{abPage=1;renderAllBoardTable();};
+$('abp0').onclick=()=>{abPage=1;renderAllBoardTable();}; $('abp1').onclick=()=>{abPage=Math.max(1,abPage-1);renderAllBoardTable();};
+$('abp2').onclick=()=>{abPage=Math.min(abPages,abPage+1);renderAllBoardTable();}; $('abp3').onclick=()=>{abPage=abPages;renderAllBoardTable();};
+$('abtbody').onclick=e=>{ const tr=e.target.closest('tr[data-bi]'); if(tr) setGlobalBoard(Number(tr.dataset.bi),'allStockCard'); };
 
-function filterDetail(){
-  const q=$('q').value.trim().toLowerCase();
-  const dir=$('d').value;
-  const tp=$('t').value;
-  const bf=$('bf').value;
-  const bfNum=bf===''?-1:Number(bf);
-  const tpIdx=tp===''?-1:D.types.indexOf(tp);
-
-  dRowsAll=[];
-  for(const ri of winIdx){
-    const r=D.rows[ri];
-    if(dir!=='' && r[4]!==Number(dir)) continue;
-    if(tpIdx!==-1 && r[3]!==tpIdx) continue;
-    const st=D.stocks[r[1]];
-    if(bfNum!==-1 && !st[2].includes(bfNum)) continue;
+const AS_HEAD=[
+  ['代码','code'],['名称','name'],['所属板块','boards'],['股东增持(万)','incAmt'],['股东减持(万)','decAmt'],
+  ['股东净额(万)','net'],['公司回购(万)','rep'],['综合净流入(万)','comb'],['回购进度','rpSt']
+];
+function drawAsHead(){
+  $('asthead').innerHTML=AS_HEAD.map(([t,k])=>`<th data-ask="${k}">${t}${asSortKey===k?(asSortAsc?' ▲':' ▼'):''}</th>`).join('');
+  document.querySelectorAll('#asthead th').forEach(th=>th.onclick=()=>{
+    const k=th.dataset.ask; if(k==='boards') return;
+    asSortAsc=(asSortKey===k)?!asSortAsc:false; asSortKey=k; asPage=1; drawAsHead(); renderAllStockTable();
+  });
+}
+function getFilteredAs(){
+  const q=$('asq').value.trim().toLowerCase(), tp=$('asType').value;
+  const rows=asRowsAll.filter(r=>{
+    if(tp && r.tag!==tp) return false;
     if(q){
-      const match=st[0].toLowerCase().includes(q) || st[1].toLowerCase().includes(q) ||
-        D.holders[r[2]].toLowerCase().includes(q) ||
-        st[2].some(bi=>D.boards[bi][1].toLowerCase().includes(q));
-      if(!match) continue;
+      const hit=r.code.toLowerCase().includes(q) || r.name.toLowerCase().includes(q) ||
+        D.stocks[r.si][2].some(bi=>D.boards[bi][1].toLowerCase().includes(q));
+      if(!hit) return false;
     }
-    dRowsAll.push(ri);
-  }
-
-  const asc=sortOrder==='asc';
-  dRowsAll.sort((ia,ib)=>{
-    const va=rowField(ia,sortKey), vb=rowField(ib,sortKey);
-    if(va==null && vb==null) return 0;
-    if(va==null) return 1; if(vb==null) return -1;
-    if(typeof va==='string') return asc?va.localeCompare(vb,'zh'):vb.localeCompare(va,'zh');
-    return asc?va-vb:vb-va;
+    return true;
   });
-  renderDetail();
+  rows.sort((a,b)=>{
+    const va=a[asSortKey], vb=b[asSortKey];
+    return typeof va==='string' ? (asSortAsc?va.localeCompare(vb,'zh'):vb.localeCompare(va,'zh')) : (asSortAsc?va-vb:vb-va);
+  });
+  return rows;
 }
-
-function rowHtml(ri){
-  const r=D.rows[ri], st=D.stocks[r[1]];
-  const bTags=st[2].slice(0,3).map(bi=>`<span class="tag" data-jump="${bi}">${esc(D.boards[bi][1])}</span>`).join('')+
-    (st[2].length>3?`<span class="sub">+${st[2].length-3}</span>`:'');
-  return `<tr>
-    <td>${D.dates[r[0]]}</td>
-    <td>${st[0]}</td>
-    <td>${esc(st[1])}</td>
-    <td>${bTags||'<span class="sub">—</span>'}</td>
-    <td>${esc(D.holders[r[2]])}</td>
-    <td>${esc(D.types[r[3]])}</td>
-    <td class="${r[4]===1?'inc':'dec'}">${r[4]===1?'增持':'减持'}</td>
-    <td class="n">${fmt(r[5],0)}</td>
-    <td class="n">${fmt(r[6],3)}</td>
-    <td class="n">${fmt(r[7],1)}</td>
-    <td class="n">${fmt(r[8],2)}</td>
-  </tr>`;
+function renderAllStockTable(){
+  const rows=getFilteredAs(), szVal=$('assz').value;
+  const ps=szVal==='all'?Math.max(1,rows.length):Number(szVal);
+  asPages=Math.max(1,Math.ceil(rows.length/ps)); asPage=Math.min(Math.max(1,asPage),asPages);
+  $('astbody').innerHTML=rows.slice((asPage-1)*ps,asPage*ps).map(r=>{
+    const bs=D.stocks[r.si][2];
+    const bTags=bs.slice(0,2).map(bi=>`<span class="tag" data-asjump="${bi}">${esc(D.boards[bi][1])}</span>`).join('')+(bs.length>2?`<span class="sub">+${bs.length-2}</span>`:'');
+    return `<tr><td>${r.code}</td><td><b>${esc(r.name)}</b></td><td>${bTags||'<span class="sub">—</span>'}</td>
+      <td class="n">${r.incAmt?fmt(r.incAmt,1):'—'}</td><td class="n">${r.decAmt?fmt(r.decAmt,1):'—'}</td>
+      <td class="n ${r.net>0?'inc':(r.net<0?'dec':'')}">${r.net?(r.net>0?'+':'')+fmt(r.net,1):'—'}</td>
+      <td class="n rp">${r.rep?fmt(r.rep,1):'—'}</td>
+      <td class="n ${r.comb>0?'inc':(r.comb<0?'dec':'')}"><b>${r.comb>0?'+':''}${fmt(r.comb,1)}</b></td>
+      <td>${esc(r.rpSt||'—')}</td></tr>`;
+  }).join('');
+  $('aspinfo').textContent=`第 ${asPage} / ${asPages} 页 · 共 ${fmt(rows.length)} 只个股`;
+  $('asp0').disabled=$('asp1').disabled=(asPage<=1); $('asp2').disabled=$('asp3').disabled=(asPage>=asPages);
 }
-
-function renderDetail(){
-  const szVal=$('sz').value;
-  const total=dRowsAll.length;
-  if(szVal==='all'){
-    pages=1; page=1;
-    const initEnd=Math.min(total, ALL_CHUNK);
-    $('tbody').innerHTML=dRowsAll.slice(0,initEnd).map(rowHtml).join('');
-    dRendered=initEnd;
-    updateAllLoadBar(total);
-    $('pinfo').textContent=`全部模式 · 已加载 ${fmt(dRendered)} / ${fmt(total)} 条`;
-    $('p0').disabled=$('p1').disabled=$('p2').disabled=$('p3').disabled=true;
-    $('jumpBox').style.display='none';
-    $('dtw').scrollTop=0;
-  } else {
-    const ps=Number(szVal);
-    pages=Math.max(1,Math.ceil(total/ps));
-    page=Math.min(Math.max(1,page),pages);
-    const sub=dRowsAll.slice((page-1)*ps, page*ps);
-    $('tbody').innerHTML=sub.map(rowHtml).join('');
-    dRendered=sub.length;
-    $('dLoadBar').style.display='none';
-    $('pinfo').textContent=`第 ${page} / ${pages} 页 · 共 ${fmt(total)} 条`;
-    $('p0').disabled=$('p1').disabled=(page<=1);
-    $('p2').disabled=$('p3').disabled=(page>=pages);
-    $('jumpBox').style.display='';
-    $('pjump').max=pages;
-  }
-}
-
-function updateAllLoadBar(total){
-  const bar=$('dLoadBar');
-  if($('sz').value!=='all' || dRendered>=total){
-    if(total>0 && $('sz').value==='all'){
-      bar.style.display='';
-      bar.innerHTML=`已显示全部 ${fmt(total)} 条匹配记录`;
-    }else{
-      bar.style.display='none';
-    }
-    return;
-  }
-  bar.style.display='';
-  bar.innerHTML=`已渲染 ${fmt(dRendered)} / ${fmt(total)} 条 · 向下滚动自动加载更多 · <button id="loadAllNow" style="padding:2px 8px;font-size:12px">立即渲染剩余全部</button>`;
-  $('loadAllNow').onclick=()=>{
-    const html=dRowsAll.slice(dRendered).map(rowHtml).join('');
-    $('tbody').insertAdjacentHTML('beforeend',html);
-    dRendered=total;
-    $('pinfo').textContent=`全部模式 · 已加载 ${fmt(dRendered)} / ${fmt(total)} 条`;
-    updateAllLoadBar(total);
-  };
-}
-
-$('dtw').onscroll=()=>{
-  if($('sz').value!=='all' || dRendered>=dRowsAll.length) return;
-  const el=$('dtw');
-  if(el.scrollTop+el.clientHeight>=el.scrollHeight-80){
-    const nextEnd=Math.min(dRowsAll.length, dRendered+ALL_CHUNK);
-    $('tbody').insertAdjacentHTML('beforeend', dRowsAll.slice(dRendered,nextEnd).map(rowHtml).join(''));
-    dRendered=nextEnd;
-    $('pinfo').textContent=`全部模式 · 已加载 ${fmt(dRendered)} / ${fmt(dRowsAll.length)} 条`;
-    updateAllLoadBar(dRowsAll.length);
-  }
-};
-
-$('tbody').onclick=e=>{
-  const tag=e.target.closest('[data-jump]'); if(!tag) return;
-  $('bf').value=tag.dataset.jump;
-  syncBoardLock(); renderBoardTable(); page=1; filterDetail();
-};
-
-$('p0').onclick=()=>{page=1;renderDetail();};
-$('p1').onclick=()=>{page=Math.max(1,page-1);renderDetail();};
-$('p2').onclick=()=>{page=Math.min(pages,page+1);renderDetail();};
-$('p3').onclick=()=>{page=pages;renderDetail();};
-$('pgo').onclick=()=>{const v=Number($('pjump').value); if(v>=1){page=Math.min(pages,Math.floor(v));renderDetail();}};
-
-let tm; $('q').oninput=()=>{clearTimeout(tm);tm=setTimeout(()=>{page=1;filterDetail();},220);};
-['d','t'].forEach(i=>$(i).onchange=()=>{page=1;filterDetail();});
-$('bf').onchange=()=>{syncBoardLock();renderBoardTable();page=1;filterDetail();};
-$('sz').onchange=()=>{page=1;renderDetail();};
+let astm; $('asq').oninput=()=>{clearTimeout(astm);astm=setTimeout(()=>{asPage=1;renderAllStockTable();},200);};
+$('asType').onchange=()=>{asPage=1;renderAllStockTable();};
+$('assz').onchange=()=>{asPage=1;renderAllStockTable();};
+$('asp0').onclick=()=>{asPage=1;renderAllStockTable();}; $('asp1').onclick=()=>{asPage=Math.max(1,asPage-1);renderAllStockTable();};
+$('asp2').onclick=()=>{asPage=Math.min(asPages,asPage+1);renderAllStockTable();}; $('asp3').onclick=()=>{asPage=asPages;renderAllStockTable();};
+$('astbody').onclick=e=>{ const t=e.target.closest('[data-asjump]'); if(t) setGlobalBoard(Number(t.dataset.asjump)); };
 
 /* ---------- CSV 导出 ---------- */
-function csvCell(v){
-  const s=String(v??'');
-  return /[",\r\n]/.test(s)?`"${s.replaceAll('"','""')}"`:s;
-}
+function csvCell(v){ const s=String(v??''); return /[",\r\n]/.test(s)?`"${s.replaceAll('"','""')}"`:s; }
 function downloadCsv(filename, header, rows){
   const lines=[header.map(csvCell).join(',')].concat(rows.map(r=>r.map(csvCell).join(',')));
   const blob=new Blob(['\ufeff'+lines.join('\r\n')],{type:'text/csv;charset=utf-8;'});
-  const a=document.createElement('a');
-  a.href=URL.createObjectURL(blob); a.download=filename; a.click();
+  const a=document.createElement('a'); a.href=URL.createObjectURL(blob); a.download=filename; a.click();
   setTimeout(()=>URL.revokeObjectURL(a.href),1000);
 }
 $('exp').onclick=()=>{
   const header=['公告日','代码','名称','所属板块','股东名称','股东类型','方向','变动数量(股)','占总股本比例(%)','估算金额(万元)','变动后占总股本比例(%)'];
-  const rows=dRowsAll.map(ri=>{
+  downloadCsv(`ggcg_detail_${start}_${end}.csv`, header, dRowsAll.map(ri=>{
     const r=D.rows[ri], st=D.stocks[r[1]];
-    return [D.dates[r[0]], st[0], st[1], st[2].map(bi=>D.boards[bi][1]).join('|'),
-      D.holders[r[2]], D.types[r[3]], r[4]===1?'增持':'减持', r[5]??'', r[6]??'', r[7]??'', r[8]??''];
-  });
-  downloadCsv(`ggcg_detail_${start}_${end}.csv`, header, rows);
+    return [D.dates[r[0]],st[0],st[1],st[2].map(bi=>D.boards[bi][1]).join('|'),D.holders[r[2]],D.types[r[3]],r[4]===1?'增持':'减持',r[5]??'',r[6]??'',r[7]??'',r[8]??''];
+  }));
 };
 $('bExp').onclick=()=>{
-  const header=['板块代码','板块名称','板块类别','成分股数','涉及增减持股数','涉及占比(%)','总记录数','增持记录','减持记录','估算净额(万元)','估算增持(万元)','估算减持(万元)','净增持家数','净减持家数','基金平均持股(%)'];
-  const rows=getFilteredBoards().map(r=>[
-    r.code,r.name,r.cat,r.totalCnt,r.hitCnt,r.hitPct.toFixed(2),r.recN,r.incN,r.decN,
-    r.net.toFixed(2),r.incAmt.toFixed(2),r.decAmt.toFixed(2),r.incStocks,r.decStocks,r.avgFp??''
-  ]);
-  downloadCsv(`ggcg_boards_${start}_${end}.csv`, header, rows);
+  const header=['板块代码','板块名称','板块类别','成分股数','涉及股数','涉及占比(%)','总记录数','增持记录','减持记录','估算净额(万元)','估算增持(万元)','估算减持(万元)','净增持家数','净减持家数','基金平均持股(%)'];
+  downloadCsv(`ggcg_boards_${start}_${end}.csv`, header, getFilteredBoards().map(r=>[
+    r.code,r.name,r.cat,r.totalCnt,r.hitCnt,r.hitPct.toFixed(2),r.recN,r.incN,r.decN,r.net.toFixed(2),r.incAmt.toFixed(2),r.decAmt.toFixed(2),r.incStocks,r.decStocks,r.avgFp??''
+  ]));
+};
+$('rpbExp').onclick=()=>{
+  const header=['板块代码','板块名称','板块类别','成分股数','回购股数','覆盖占比(%)','公告记录','实施中','已完成','已回购金额(万元)'];
+  downloadCsv(`repurchase_boards_${start}_${end}.csv`, header, getFilteredRpBoards().map(r=>[
+    r.code,r.name,r.cat,r.totalCnt,r.hit,r.hitPct.toFixed(2),r.recN,r.doing,r.done,r.amt.toFixed(2)
+  ]));
+};
+$('rpExp').onclick=()=>{
+  const rp=D.rp;
+  const header=['最新公告日','回购起始日','代码','名称','所属板块','实施进度','已回购金额(万元)','已回购股数','已回购最低价(元)','已回购最高价(元)','计划金额下限(万元)','计划金额上限(万元)','计划价格上限(元)','占总股本上限(%)'];
+  downloadCsv(`repurchase_detail_${start}_${end}.csv`, header, rpRowsAll.map(ri=>{
+    const r=rp.rows[ri], st=D.stocks[r[1]];
+    return [rp.dates[r[0]],r[3]||'',st[0],st[1],st[2].map(bi=>D.boards[bi][1]).join('|'),rp.statuses[r[2]]||'',r[5]??'',r[4]??'',r[8]??'',r[9]??'',r[6]??'',r[7]??'',r[11]??'',r[10]??''];
+  }));
+};
+$('abExp').onclick=()=>{
+  const header=['板块代码','板块名称','板块类别','成分股数','涉及股数','股东增持(万元)','股东减持(万元)','股东净额(万元)','公司回购(万元)','综合净流入(万元)'];
+  downloadCsv(`combined_boards_${start}_${end}.csv`, header, getFilteredAb().map(r=>[
+    r.code,r.name,r.cat,r.totalCnt,r.hit,r.incAmt.toFixed(2),r.decAmt.toFixed(2),r.net.toFixed(2),r.rep.toFixed(2),r.comb.toFixed(2)
+  ]));
+};
+$('asExp').onclick=()=>{
+  const header=['代码','名称','所属板块','股东增持(万元)','股东减持(万元)','股东净额(万元)','公司回购(万元)','综合净流入(万元)','回购进度'];
+  downloadCsv(`combined_stocks_${start}_${end}.csv`, header, getFilteredAs().map(r=>[
+    r.code,r.name,D.stocks[r.si][2].map(bi=>D.boards[bi][1]).join('|'),r.incAmt.toFixed(2),r.decAmt.toFixed(2),r.net.toFixed(2),r.rep.toFixed(2),r.comb.toFixed(2),r.rpSt
+  ]));
 };
 
 /* ---------- 初始化 ---------- */
 (async()=>{
   D=await decodePayload();
   const m=D.meta;
-  $('metaLine').textContent=`数据源 ak.stock_ggcg_em("全部") · 更新 ${m.cache_time} · 全库 ${fmt(m.rows)} 条 · 公告日 ${m.min} ~ ${m.max} · 变动数量单位按「${m.unit}」 · 关联板块 ${m.boards_count} 个` + (m.rp_rows?` · 股份回购 ${fmt(m.rp_rows)} 条`:'');
+  $('metaLine').textContent=`增减持 ${fmt(m.rows)} 条（${m.min}~${m.max}，更新 ${m.cache_time}） · 股份回购 ${fmt(m.rp_rows||0)} 条（更新 ${m.rp_cache_time||'无'}） · 关联板块 ${m.boards_count} 个 · 变动数量单位「${m.unit}」`;
   $('s').min=$('e').min=m.min; $('s').max=$('e').max=m.max;
   $('t').innerHTML='<option value="">全部类型</option>'+D.types.map(t=>`<option value="${esc(t)}">${esc(t)}</option>`).join('');
-  const boardOpts='<option value="">全部板块</option>'+D.boards.map((b,i)=>`<option value="${i}">${esc(b[1])} (${esc(D.cats[b[2]])})</option>`).join('');
-  $('bf').innerHTML=boardOpts;
-  $('rpBoard').innerHTML=boardOpts;
   if(D.rp && D.rp.statuses){
     $('rpStatus').innerHTML='<option value="">全部进度</option>'+D.rp.statuses.map((s,i)=>`<option value="${i}">${esc(s)}</option>`).join('');
     $('rpMetaLine').textContent=m.rp_rows?`更新 ${m.rp_cache_time} · 全库 ${fmt(m.rp_rows)} 条 · 最新公告 ${m.rp_min} ~ ${m.rp_max}`:'';
   }
-  drawBHead(); drawRpHead(); drawHead(); preset('3m');
+  populateBoardSelect();
+  drawBHead(); drawHead(); drawRpbHead(); drawRpHead(); drawAbHead(); drawAsHead();
+  preset('3m');
 })();
 </script>
 </body>
@@ -1497,6 +1811,7 @@ def main():
     ap.add_argument("--refresh", action="store_true", help="强制重新下载")
     ap.add_argument("--qty-unit", type=int, default=None, help="变动数量单位: 1=股, 10000=万股")
     ap.add_argument("--plotly-js", default="./plotly.min.js", help="Plotly JS 路径或 CDN URL")
+    ap.add_argument("--offline", action="store_true", help="仅读取本地缓存离线重建 HTML")
     ap.add_argument("--demo", action="store_true", help="使用合成数据离线验证页面生成")
     args = ap.parse_args()
 
@@ -1510,9 +1825,9 @@ def main():
     else:
         print("[提示] 未找到 ztjj_board_stocks.csv，跳过板块联动分析。")
 
-    raw, cache_time = load_raw_ggcg(cache_path, force_refresh=args.refresh, demo=args.demo, members=members)
+    raw, cache_time = load_raw_ggcg(cache_path, force_refresh=args.refresh, demo=args.demo, members=members, offline=args.offline)
     df, unit = prepare_data(raw, unit_override=args.qty_unit)
-    rp_raw, rp_cache_time = load_raw_repurchase(rp_cache_path, force_refresh=args.refresh, demo=args.demo, members=members)
+    rp_raw, rp_cache_time = load_raw_repurchase(rp_cache_path, force_refresh=args.refresh, demo=args.demo, members=members, offline=args.offline)
     rp_df = prepare_repurchase_data(rp_raw)
     print(f"[回购] 整理完成：{len(rp_df):,} 条记录")
     payload = build_compact_payload(df, members, unit, cache_time, rp_df=rp_df, rp_cache_time=rp_cache_time)
