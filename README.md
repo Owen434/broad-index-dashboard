@@ -164,6 +164,7 @@
 stocks/   宽基指数看板（K线形态 + 八大指标矩阵 + ZigZag波段看板 + 评分矩阵 + 收益日历，五合一）
           含 a_share_market_dashboard.py（全市场股票日度宽度、收益分布、分位数日历和年度排名）
           stocks/.cache/a_share/ 为 Actions 行情缓存，stocks/a_share_dashboard/ 为本地中间输出，均不提交
+          含 ggcg_report.py（全市场股东/高管增减持统计 + 板块联动静态看板，缓存位于 stocks/.cache/ggcg/）
           含 price_movement_patterns.py（取数 + K线形态识别内核，也被 index_return_calendar.py 复用取数逻辑）
 funds/    板块基金指标矩阵 / ZigZag信号 / 评分矩阵 / 风险排名百分位 / 收益日历
           含 fetch_fund_nav.py（净值历史抓取，其余脚本运行前先跑这个）
@@ -194,6 +195,7 @@ docs/     HTML 输出（GitHub Actions 每个交易日自动重新生成，仅�
 | | 板块轮动与宽基比较 | <img src="docs/板块轮动与宽基比较.png" width="360"> | https://owen434.github.io/broad-index-dashboard/board_rotation.html |
 | | 板块异动与均线宽度 | <img src="docs/板块异动与均线宽度.png" width="360"> | https://owen434.github.io/broad-index-dashboard/board_anomaly.html|
 | | 板块与全市场均线斜率分位 | <img src="docs/板块与全市场均线斜率分位.png" width="360"> | https://owen434.github.io/broad-index-dashboard/board_ma_slope.html |
+| | 股东/高管增减持与板块联动 | <img src="docs/全市场股票收益分析.png" width="360"> | https://owen434.github.io/broad-index-dashboard/ggcg_dashboard.html |
 | **② 板块基金** | 八大指标矩阵 |  <img src="docs/基金八大指标矩阵.png" width="360">  | https://owen434.github.io/broad-index-dashboard/fund_indicators_matrix.html |
 | | 评分矩阵 | <img src="docs/基金评分矩阵.png" width="360">| https://owen434.github.io/broad-index-dashboard/fund_score_matrix.html |
 | | 风险排名百分位 | <img src="docs/基金风险排名与历史分位.png" width="360"> | https://owen434.github.io/broad-index-dashboard/fund_riskrank_percentile.html |
@@ -241,6 +243,7 @@ python a_share_market_dashboard.py \
 python board_rotation.py
 python board_anomaly.py
 python board_ma_slope.py
+python ggcg_report.py                  # 全市场股东/高管增减持与板块联动看板（输出至 ../docs/ggcg_dashboard.html）
 cd ../drawdown && python drawdown_backtest.py --funds-csv ../funds/funds_universe_example.csv --nav-csv ../funds/fund_nav_history.csv --out drawdown_dashboard.html --plotly-js cdn
 cd ../futures && python cffex_net_position.py --start 20240101   # 首次回填历史，之后不加参数增量更新即可
 ```
@@ -273,6 +276,10 @@ cd ../futures && python cffex_net_position.py --start 20240101   # 首次回填�
 - `etf/etf_net_flow_calendar.py` 默认读取 `etf_flow.parquet`，该文件由
   `etf_broadbase_dashboard.py` 生成；如果文件不存在，脚本会自动回退到重新运行 ETF
   采集。Actions 中已将两个步骤串联，日历不会额外重复抓取。
+- `stocks/ggcg_report.py` 抓取 `ak.stock_ggcg_em("全部")`，缓存以 zstd 压缩的 Parquet 保存在
+  `stocks/.cache/ggcg/ggcg_cache.parquet`（Actions 中由 `actions/cache@v4` 托管，在线抓取失败时自动回退缓存）；
+  生成的 `docs/ggcg_dashboard.html` 采用字典编码 + gzip Base64 内嵌全量历史明细，由浏览器端 `DecompressionStream('gzip')` 解压，
+  支持按时间窗口重算、板块联动筛选、以及「条/页」选“全部”时的滚动增量加载与全量 CSV 导出。
 - `futures/cffex_net_position.py` 抓的是中金所官网直连数据（非 AKShare 接口），
   首次运行会从 2024-01-01 全量回填、请求量较大（4个合约 × 全部交易日，几百次请求），
   用 `FETCH_WORKERS` 个线程小并发抓，通常几分钟内跑完；接入 `daily_update.yml` 后
