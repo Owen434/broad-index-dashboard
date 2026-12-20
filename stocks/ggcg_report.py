@@ -41,6 +41,7 @@ HERE = Path(__file__).resolve().parent
 ROOT = HERE.parent
 CACHE_DIR = HERE / ".cache" / "ggcg"
 DEFAULT_CACHE = CACHE_DIR / "ggcg_cache.parquet"
+DEFAULT_RP_CACHE = CACHE_DIR / "repurchase_cache.parquet"
 DEFAULT_HTML = (ROOT / "docs" if (ROOT / "docs").exists() else HERE) / "ggcg_dashboard.html"
 
 BOARD_CSV_CANDIDATES = [
@@ -61,6 +62,27 @@ RENAME = {
     "变动开始日": "start", "变动截止日": "end", "公告日": "ann",
 }
 TYPE_ORDER = ["自然人(含高管)", "投资机构", "其他企业/机构", "员工持股计划", "其他"]
+
+RP_RENAME = {
+    "股票代码": "code",
+    "股票简称": "name",
+    "最新价": "price",
+    "计划回购价格区间": "plan_px",
+    "计划回购数量区间-下限": "plan_qty_min",
+    "计划回购数量区间-上限": "plan_qty_max",
+    "占公告前一日总股本比例-下限": "pct_min",
+    "占公告前一日总股本比例-上限": "pct_max",
+    "计划回购金额区间-下限": "plan_amt_min",
+    "计划回购金额区间-上限": "plan_amt_max",
+    "回购起始时间": "start_date",
+    "实施进度": "status",
+    "已回购股份价格区间-下限": "done_px_min",
+    "已回购股份价格区间-上限": "done_px_max",
+    "已回购股份数量": "done_qty",
+    "已回购金额": "done_amt",
+    "最新公告日期": "ann",
+}
+RP_STATUS_ORDER = ["实施中", "完成实施", "董事会预案", "股东大会通过", "停止实施", "股东大会否决", "未知"]
 
 
 # ============================================================ 数据层
@@ -170,6 +192,105 @@ def load_raw_ggcg(cache_path: Path, force_refresh: bool = False, demo: bool = Fa
         return raw, f"{mt} (缓存回退)"
 
 
+def load_raw_repurchase(cache_path: Path, force_refresh: bool = False, demo: bool = False,
+                        members: pd.DataFrame | None = None) -> tuple[pd.DataFrame, str]:
+    if demo:
+        return build_demo_repurchase_raw(members), "演示合成数据 (offline demo)"
+
+    try:
+        import akshare as ak
+        label = "下载" if (force_refresh or not cache_path.exists()) else "尝试更新"
+        print(f"[回购] {label} ak.stock_repurchase_em() ...")
+        raw = ak.stock_repurchase_em()
+        if raw is None or len(raw) == 0:
+            raise ValueError("stock_repurchase_em 返回为空")
+        write_cache_file(raw, cache_path)
+        size_mb = cache_path.stat().st_size / (1024 * 1024)
+        print(f"[回购缓存] 已写入 {cache_path} ({len(raw):,} 行, {size_mb:.2f} MB)")
+        return raw, pd.Timestamp.now().strftime("%Y-%m-%d %H:%M")
+    except Exception as e:
+        print(f"[警告] 回购数据在线获取失败：{e}")
+        if cache_path.exists():
+            print(f"[回购缓存] 回退读取本地缓存 {cache_path}")
+            raw = read_cache_file(cache_path)
+            mt = pd.Timestamp(cache_path.stat().st_mtime, unit="s").strftime("%Y-%m-%d %H:%M")
+            return raw, f"{mt} (缓存回退)"
+        print("[警告] 无回购本地缓存，跳过股票回购区块。")
+        return pd.DataFrame(), "未获取"
+
+
+def build_demo_repurchase_raw(members: pd.DataFrame | None = None) -> pd.DataFrame:
+    rng = np.random.default_rng(2027)
+    if members is not None and len(members) > 0:
+        sample = members[["股票代码", "股票名称"]].drop_duplicates().head(120)
+        codes = sample["股票代码"].tolist()
+        names = sample["股票名称"].tolist()
+    else:
+        codes = [f"{i:06d}" for i in range(600000, 600080)]
+        names = [f"示例股{i}" for i in range(80)]
+    n = 260
+    idx = rng.integers(0, len(codes), size=n)
+    end_dt = pd.Timestamp.today().normalize()
+    ann_days = rng.integers(0, 360, size=n)
+    start_days = ann_days + rng.integers(5, 180, size=n)
+    statuses = rng.choice(["实施中", "完成实施", "董事会预案", "停止实施"], size=n, p=[0.28, 0.56, 0.11, 0.05])
+    done_amt = np.where(statuses == "董事会预案", np.nan, np.round(rng.uniform(1e7, 8e8, size=n), 2))
+    done_qty = np.where(statuses == "董事会预案", np.nan, np.round(rng.uniform(2e5, 8e6, size=n), 0))
+    px_min = np.where(statuses == "董事会预案", np.nan, np.round(rng.uniform(8, 80, size=n), 2))
+    px_max = np.where(statuses == "董事会预案", np.nan, np.round(px_min * rng.uniform(1.05, 1.35, size=n), 2))
+    return pd.DataFrame({
+        "股票代码": [codes[i] for i in idx],
+        "股票简称": [names[i] for i in idx],
+        "最新价": np.round(rng.uniform(10, 120, size=n), 2),
+        "计划回购价格区间": np.round(rng.uniform(15, 150, size=n), 2),
+        "计划回购数量区间-下限": np.round(rng.uniform(5e5, 5e6, size=n), 0),
+        "计划回购数量区间-上限": np.round(rng.uniform(5e6, 1.2e7, size=n), 0),
+        "占公告前一日总股本比例-下限": np.round(rng.uniform(0.1, 1.0, size=n), 3),
+        "占公告前一日总股本比例-上限": np.round(rng.uniform(0.5, 2.5, size=n), 3),
+        "计划回购金额区间-下限": np.round(rng.uniform(2e7, 2e8, size=n), 2),
+        "计划回购金额区间-上限": np.round(rng.uniform(5e7, 1e9, size=n), 2),
+        "回购起始时间": [(end_dt - pd.Timedelta(days=int(d))).strftime("%Y-%m-%d") for d in start_days],
+        "实施进度": statuses,
+        "已回购股份价格区间-下限": px_min,
+        "已回购股份价格区间-上限": px_max,
+        "已回购股份数量": done_qty,
+        "已回购金额": done_amt,
+        "最新公告日期": [(end_dt - pd.Timedelta(days=int(d))).strftime("%Y-%m-%d") for d in ann_days],
+    })
+
+
+def prepare_repurchase_data(raw: pd.DataFrame) -> pd.DataFrame:
+    if raw is None or len(raw) == 0:
+        return pd.DataFrame(columns=[
+            "code", "name", "date", "start_date", "status", "done_qty", "done_amt_wan",
+            "plan_min_wan", "plan_max_wan", "done_px_min", "done_px_max", "pct_max", "plan_px",
+        ])
+    df = raw.rename(columns=RP_RENAME).copy()
+    for c in ["ann", "start_date"]:
+        if c not in df.columns:
+            df[c] = pd.NaT
+        df[c] = pd.to_datetime(df[c], errors="coerce")
+    for c in ["price", "plan_px", "pct_min", "pct_max", "plan_amt_min", "plan_amt_max",
+              "done_px_min", "done_px_max", "done_qty", "done_amt"]:
+        if c not in df.columns:
+            df[c] = np.nan
+        df[c] = pd.to_numeric(df[c], errors="coerce")
+
+    df["code"] = df["code"].astype(str).str.strip().str.zfill(6)
+    df["name"] = df["name"].astype(str).str.strip()
+    df["status"] = df["status"].fillna("未知").astype(str).str.strip()
+    df.loc[df["status"].isin(["", "nan", "None", "NaN"]), "status"] = "未知"
+    df["date"] = df["ann"].fillna(df["start_date"]).dt.normalize()
+    df = df.dropna(subset=["date"])
+    df["start_date"] = df["start_date"].dt.strftime("%Y-%m-%d").fillna("")
+    df["done_amt_wan"] = df["done_amt"] / 1e4
+    df["plan_min_wan"] = df["plan_amt_min"] / 1e4
+    df["plan_max_wan"] = df["plan_amt_max"] / 1e4
+    df = df.drop_duplicates(subset=["code", "start_date", "status", "done_qty", "date"])
+    df = df.sort_values(["date", "done_amt_wan"], ascending=[False, False], na_position="last").reset_index(drop=True)
+    return df
+
+
 def build_demo_raw(members: pd.DataFrame | None = None) -> pd.DataFrame:
     """生成合成演示数据，便于无网络环境验证脚本与页面交互。"""
     rng = np.random.default_rng(2026)
@@ -256,7 +377,9 @@ def _round_or_none(val, ndigits=2):
 
 
 def build_compact_payload(df: pd.DataFrame, members: pd.DataFrame | None,
-                          unit: int, cache_time: str) -> dict:
+                          unit: int, cache_time: str,
+                          rp_df: pd.DataFrame | None = None,
+                          rp_cache_time: str = "未获取") -> dict:
     """
     构建高度紧凑的字典编码载荷：
       - dates: 去重日期列表 ["YYYY-MM-DD", ...]
@@ -266,6 +389,7 @@ def build_compact_payload(df: pd.DataFrame, members: pd.DataFrame | None,
       - boards: [[code, name, cat_idx, total_cnt, avg_fund_pct, [stock_idx, ...]], ...]
       - cats: ["行业", "概念", ...]
       - rows: [[date_idx, stock_idx, holder_idx, type_idx, is_inc, qty_shares, pct_total, amt, after_pct_total], ...]
+      - rp: { dates, statuses, rows: [[date_idx, stock_idx, status_idx, start_date, done_qty, done_amt_wan, plan_min_wan, plan_max_wan, done_px_min, done_px_max, pct_max, plan_px], ...] }
     """
     dates_arr = sorted(df["date"].dt.strftime("%Y-%m-%d").unique().tolist())
     date_map = {d: i for i, d in enumerate(dates_arr)}
@@ -276,8 +400,11 @@ def build_compact_payload(df: pd.DataFrame, members: pd.DataFrame | None,
     holders_arr = df["holder"].astype(str).unique().tolist()
     holder_map = {h: i for i, h in enumerate(holders_arr)}
 
-    # 个股字典（包含增减持中出现的所有股票）
+    # 个股字典（包含增减持与股份回购中出现的所有股票）
     stock_names = df.groupby("code")["name"].first().to_dict()
+    if rp_df is not None and len(rp_df) > 0:
+        for sc, sn in rp_df.groupby("code")["name"].first().items():
+            stock_names.setdefault(sc, sn)
     codes_arr = sorted(stock_names.keys())
     code_to_sidx = {c: i for i, c in enumerate(codes_arr)}
 
@@ -338,6 +465,47 @@ def build_compact_payload(df: pd.DataFrame, members: pd.DataFrame | None,
             _round_or_none(after_list[i], 2),
         ])
 
+    # 股份回购编码
+    rp_dates_arr = []
+    rp_statuses_arr = []
+    rp_rows = []
+    if rp_df is not None and len(rp_df) > 0:
+        rp_dates_arr = sorted(rp_df["date"].dt.strftime("%Y-%m-%d").unique().tolist())
+        rp_date_map = {d: i for i, d in enumerate(rp_dates_arr)}
+        seen_statuses = set(rp_df["status"].astype(str).unique().tolist())
+        rp_statuses_arr = [s for s in RP_STATUS_ORDER if s in seen_statuses]
+        rp_statuses_arr.extend(sorted(seen_statuses - set(rp_statuses_arr)))
+        rp_status_map = {s: i for i, s in enumerate(rp_statuses_arr)}
+
+        r_dates = rp_df["date"].dt.strftime("%Y-%m-%d").tolist()
+        r_codes = rp_df["code"].tolist()
+        r_stats = rp_df["status"].astype(str).tolist()
+        r_starts = rp_df["start_date"].astype(str).tolist()
+        r_dqty = rp_df["done_qty"].tolist()
+        r_damt = rp_df["done_amt_wan"].tolist()
+        r_pmin = rp_df["plan_min_wan"].tolist()
+        r_pmax = rp_df["plan_max_wan"].tolist()
+        r_pxmin = rp_df["done_px_min"].tolist()
+        r_pxmax = rp_df["done_px_max"].tolist()
+        r_pct = rp_df["pct_max"].tolist()
+        r_planpx = rp_df["plan_px"].tolist()
+
+        for i in range(len(rp_df)):
+            rp_rows.append([
+                rp_date_map[r_dates[i]],
+                code_to_sidx[r_codes[i]],
+                rp_status_map[r_stats[i]],
+                r_starts[i],
+                _round_or_none(r_dqty[i], 0),
+                _round_or_none(r_damt[i], 2),
+                _round_or_none(r_pmin[i], 2),
+                _round_or_none(r_pmax[i], 2),
+                _round_or_none(r_pxmin[i], 2),
+                _round_or_none(r_pxmax[i], 2),
+                _round_or_none(r_pct[i], 3),
+                _round_or_none(r_planpx[i], 2),
+            ])
+
     return {
         "meta": {
             "min": dates_arr[0] if dates_arr else "",
@@ -346,6 +514,10 @@ def build_compact_payload(df: pd.DataFrame, members: pd.DataFrame | None,
             "cache_time": cache_time,
             "unit": "股" if unit == 1 else "万股",
             "boards_count": len(boards_payload),
+            "rp_rows": len(rp_rows),
+            "rp_min": rp_dates_arr[0] if rp_dates_arr else "",
+            "rp_max": rp_dates_arr[-1] if rp_dates_arr else "",
+            "rp_cache_time": rp_cache_time,
         },
         "dates": dates_arr,
         "types": types_arr,
@@ -354,6 +526,11 @@ def build_compact_payload(df: pd.DataFrame, members: pd.DataFrame | None,
         "cats": cats_arr,
         "boards": boards_payload,
         "rows": rows,
+        "rp": {
+            "dates": rp_dates_arr,
+            "statuses": rp_statuses_arr,
+            "rows": rp_rows,
+        },
     }
 
 
@@ -431,6 +608,7 @@ td.n{text-align:right}
       <div class="sub" id="metaLine">正在解压全量数据…</div>
     </div>
     <div class="row">
+      <a class="sub" href="#rpSection" style="text-decoration:none;color:var(--pri)">跳至股份回购 ↓</a>
       <a class="sub" href="./index.html" style="text-decoration:none;color:var(--pri)">← 返回看板导航</a>
     </div>
   </div>
@@ -507,6 +685,38 @@ td.n{text-align:right}
   </div>
   <div class="card"><h2>变动占总股本比例分布 (0~10%)</h2><div id="ratio"></div></div>
 
+  <!-- 上市公司股份回购区 -->
+  <div class="card" id="rpSection" style="display:none">
+    <h2>
+      <span>上市公司股份回购（数据源 <code>ak.stock_repurchase_em</code>）</span>
+      <span class="sub" id="rpMetaLine"></span>
+    </h2>
+    <div class="kpis" id="rpKpis" style="margin:6px 0 12px"></div>
+    <div class="grid2" style="margin-bottom:14px">
+      <div><div class="sub" style="margin-bottom:4px;font-weight:600">个股已回购金额 Top15 (万元)</div><div id="rpStockTop"></div></div>
+      <div><div class="sub" style="margin-bottom:4px;font-weight:600">板块已回购金额 Top15 (万元)</div><div id="rpBoardTop"></div></div>
+    </div>
+    <div class="row" style="margin-bottom:8px">
+      <input id="rpq" placeholder="搜索 代码 / 名称 / 板块" style="width:210px">
+      <select id="rpStatus"><option value="">全部进度</option></select>
+      <select id="rpBoard"><option value="">全部板块</option></select>
+      <select id="rpsz">
+        <option value="20" selected>20</option>
+        <option value="50">50</option>
+        <option value="100">100</option>
+        <option value="all">全部</option>
+      </select><span class="sub">条/页</span>
+      <button id="rpExp">导出回购CSV</button>
+    </div>
+    <div class="tw" style="max-height:460px">
+      <table><thead><tr id="rpthead"></tr></thead><tbody id="rptbody"></tbody></table>
+    </div>
+    <div class="row" style="margin:8px 0 0">
+      <button id="rpp0">首页</button><button id="rpp1">上一页</button><button id="rpp2">下一页</button><button id="rpp3">末页</button>
+      <span class="sub" id="rppinfo"></span>
+    </div>
+  </div>
+
   <div class="card" id="detailCard">
     <h2>
       <span>明细（区间内全部记录，支持板块联动与全量查询）</span>
@@ -543,8 +753,9 @@ td.n{text-align:right}
   </div>
 
   <div class="note">
-    说明: 区间按「公告日」筛选。估算金额 = 变动数量 × 最新价（非实际成交额）；股东类型按名称关键词粗略划分；
-    板块统计基于 <code>ztjj_board_stocks.csv</code>（同一只股票可能同时归属多个行业与概念板块，故各板块汇总金额之间存在跨板块重叠）。
+    说明: 区间按「公告日」筛选（股份回购按「最新公告日期」筛选）。股东/高管增减持来自东方财富 <code>stock_ggcg_em("全部")</code>，估算金额 = 变动数量 × 最新价（非实际成交额）；
+    上市公司股份回购来自东方财富 <code>stock_repurchase_em()</code>（与股东增减持为两张独立表，已回购金额为公司公告披露的实际金额）。
+    股东类型按名称关键词粗略划分；板块统计基于 <code>ztjj_board_stocks.csv</code>（同一只股票可能同时归属多个行业与概念板块，故各板块汇总金额之间存在跨板块重叠）。
     仅作数据统计，不构成投资建议。
   </div>
 </div>
@@ -561,6 +772,7 @@ const parseD=s=>{const [y,m,d]=s.split('-').map(Number);return new Date(y,m-1,d)
 let D=null, start='', end='', active='3m';
 let winIdx=[];          // 当前时间窗口内的行索引
 let bCat='', bSortKey='net', bSortAsc=false, bPage=1, bPages=1, bRowsAll=[];
+let rpWinIdx=[], rpSortKey='date', rpSortAsc=false, rpPage=1, rpPages=1, rpRowsAll=[];
 let sortKey='date', sortOrder='desc', page=1, pages=1, dRowsAll=[], dRendered=0;
 const ALL_CHUNK=500;
 
@@ -752,6 +964,9 @@ function recomputeAll(){
   // 板块聚合
   recomputeBoards(stockAgg);
 
+  // 股份回购
+  recomputeRepurchase();
+
   $('status').textContent='';
   page=1; filterDetail();
 }
@@ -875,6 +1090,178 @@ $('btbody').onclick=e=>{
   $('bf').value=($('bf').value===bi)?'':bi;
   syncBoardLock(); renderBoardTable(); page=1; filterDetail();
   if($('bf').value!=='') $('detailCard').scrollIntoView({behavior:'smooth',block:'start'});
+};
+
+/* ---------- 上市公司股份回购 ---------- */
+const RP_HEAD=[
+  ['最新公告日','date'],['回购起始日','start_date'],['代码','code'],['名称','name'],
+  ['所属板块','boards'],['实施进度','status'],['已回购金额(万)','done_amt'],
+  ['已回购股数','done_qty'],['回购价区间(元)','done_px'],['计划金额上限(万)','plan_max'],
+  ['计划价格上限(元)','plan_px'],['占总股本上限%','pct_max']
+];
+function drawRpHead(){
+  $('rpthead').innerHTML=RP_HEAD.map(([t,k])=>`<th data-rk="${k}">${t}${rpSortKey===k?(rpSortAsc?' ▲':' ▼'):''}</th>`).join('');
+  document.querySelectorAll('#rpthead th').forEach(th=>th.onclick=()=>{
+    const k=th.dataset.rk; if(k==='boards'||k==='done_px') return;
+    rpSortAsc=(rpSortKey===k)?!rpSortAsc:false;
+    rpSortKey=k; rpPage=1; drawRpHead(); filterRepurchase();
+  });
+}
+function recomputeRepurchase(){
+  const rp=D.rp;
+  if(!rp || !rp.rows || !rp.rows.length){
+    $('rpSection').style.display='none';
+    return;
+  }
+  $('rpSection').style.display='';
+  const sIdx=rp.dates.findIndex(d=>d>=start);
+  let eIdx=-1;
+  for(let i=rp.dates.length-1;i>=0;i--){ if(rp.dates[i]<=end){eIdx=i;break;} }
+  rpWinIdx=[];
+  if(sIdx!==-1 && eIdx!==-1 && sIdx<=eIdx){
+    for(let i=0;i<rp.rows.length;i++){
+      const di=rp.rows[i][0];
+      if(di>=sIdx && di<=eIdx) rpWinIdx.push(i);
+    }
+  }
+  let doneAmt=0, doingN=0, doneN=0;
+  const stockSet=new Set();
+  const sAgg=new Map();
+  for(const ri of rpWinIdx){
+    const r=rp.rows[ri]; // [dateIdx, stockIdx, statusIdx, startDate, doneQty, doneAmtWan, planMinWan, planMaxWan, donePxMin, donePxMax, pctMax, planPx]
+    const si=r[1], stName=rp.statuses[r[2]]||'', amt=r[5]||0;
+    stockSet.add(si);
+    doneAmt+=amt;
+    if(stName==='实施中') doingN++;
+    else if(stName==='完成实施') doneN++;
+    if(amt>0){
+      let sa=sAgg.get(si);
+      if(!sa){ sa={amt:0,n:0}; sAgg.set(si,sa); }
+      sa.amt+=amt; sa.n++;
+    }
+  }
+  const kpi=(l,v,c)=>`<div class="kpi"><div class="kl">${l}</div><div class="kv" ${c?`style="color:${c}"`:''}>${v}</div></div>`;
+  $('rpKpis').innerHTML=
+    kpi('回购记录',fmt(rpWinIdx.length))+
+    kpi('涉及公司数',fmt(stockSet.size))+
+    kpi('已回购金额(亿元)',fmt(doneAmt/1e4,2),RED)+
+    kpi('实施中 / 已完成',`${fmt(doingN)} / ${fmt(doneN)}`,BLUE);
+  const rpTopS=Array.from(sAgg.entries()).sort((a,b)=>b[1].amt-a[1].amt).slice(0,15).map(([si,v])=>({
+    label:`${D.stocks[si][1]}(${D.stocks[si][0]})`,v:v.amt,
+    tip:`${D.stocks[si][1]}(${D.stocks[si][0]})<br>已回购 ${fmt(v.amt,1)} 万元<br>记录 ${v.n} 条`
+  }));
+  hbar('rpStockTop',rpTopS,RED);
+
+  const bItems=[];
+  for(let bi=0;bi<D.boards.length;bi++){
+    const b=D.boards[bi], cat=D.cats[b[2]]||'';
+    if(bCat && cat!==bCat) continue;
+    let amt=0, hit=0;
+    for(const si of b[5]){
+      const sa=sAgg.get(si);
+      if(sa){ amt+=sa.amt; hit++; }
+    }
+    if(amt>0) bItems.push({label:`${b[1]}(${cat})`,v:amt,tip:`${b[1]} [${cat}]<br>已回购 ${fmt(amt,1)} 万元<br>涉及 ${hit} 股`});
+  }
+  bItems.sort((a,b)=>b.v-a.v);
+  hbar('rpBoardTop',bItems.slice(0,15),BLUE);
+  rpPage=1; filterRepurchase();
+}
+function rpField(ri,key){
+  const r=D.rp.rows[ri];
+  if(key==='date') return r[0];
+  if(key==='start_date') return r[3];
+  if(key==='code') return D.stocks[r[1]][0];
+  if(key==='name') return D.stocks[r[1]][1];
+  if(key==='status') return D.rp.statuses[r[2]]||'';
+  if(key==='done_amt') return r[5];
+  if(key==='done_qty') return r[4];
+  if(key==='plan_max') return r[7];
+  if(key==='plan_px') return r[11];
+  if(key==='pct_max') return r[10];
+  return 0;
+}
+function filterRepurchase(){
+  const rp=D.rp; if(!rp||!rp.rows) return;
+  const q=$('rpq').value.trim().toLowerCase();
+  const stf=$('rpStatus').value;
+  const bf=$('rpBoard').value;
+  const stIdx=stf===''?-1:Number(stf);
+  const bfNum=bf===''?-1:Number(bf);
+  rpRowsAll=[];
+  for(const ri of rpWinIdx){
+    const r=rp.rows[ri];
+    if(stIdx!==-1 && r[2]!==stIdx) continue;
+    const st=D.stocks[r[1]];
+    if(bfNum!==-1 && !st[2].includes(bfNum)) continue;
+    if(q){
+      const hit=st[0].toLowerCase().includes(q) || st[1].toLowerCase().includes(q) ||
+        st[2].some(bi=>D.boards[bi][1].toLowerCase().includes(q));
+      if(!hit) continue;
+    }
+    rpRowsAll.push(ri);
+  }
+  rpRowsAll.sort((ia,ib)=>{
+    const va=rpField(ia,rpSortKey), vb=rpField(ib,rpSortKey);
+    if(va==null && vb==null) return 0;
+    if(va==null) return 1; if(vb==null) return -1;
+    if(typeof va==='string') return rpSortAsc?va.localeCompare(vb,'zh'):vb.localeCompare(va,'zh');
+    return rpSortAsc?va-vb:vb-va;
+  });
+  renderRepurchaseTable();
+}
+function renderRepurchaseTable(){
+  const rp=D.rp;
+  const szVal=$('rpsz').value;
+  const ps=szVal==='all'?Math.max(1,rpRowsAll.length):Number(szVal);
+  rpPages=Math.max(1,Math.ceil(rpRowsAll.length/ps));
+  rpPage=Math.min(Math.max(1,rpPage),rpPages);
+  const sub=rpRowsAll.slice((rpPage-1)*ps, rpPage*ps);
+  $('rptbody').innerHTML=sub.map(ri=>{
+    const r=rp.rows[ri], st=D.stocks[r[1]], stName=rp.statuses[r[2]]||'';
+    const bTags=st[2].slice(0,2).map(bi=>`<span class="tag" data-rpjump="${bi}">${esc(D.boards[bi][1])}</span>`).join('')+
+      (st[2].length>2?`<span class="sub">+${st[2].length-2}</span>`:'');
+    const pxStr=(r[8]!=null&&r[9]!=null)?`${fmt(r[8],2)} ~ ${fmt(r[9],2)}`:(r[8]!=null?fmt(r[8],2):'—');
+    const cls=stName==='实施中'?'inc':(stName==='完成实施'?'dec':'');
+    return `<tr>
+      <td>${rp.dates[r[0]]}</td>
+      <td>${esc(r[3]||'—')}</td>
+      <td>${st[0]}</td>
+      <td>${esc(st[1])}</td>
+      <td>${bTags||'<span class="sub">—</span>'}</td>
+      <td class="${cls}">${esc(stName)}</td>
+      <td class="n">${r[5]!=null?fmt(r[5],1):'—'}</td>
+      <td class="n">${r[4]!=null?fmt(r[4],0):'—'}</td>
+      <td class="n">${pxStr}</td>
+      <td class="n">${r[7]!=null?fmt(r[7],1):'—'}</td>
+      <td class="n">${r[11]!=null?fmt(r[11],2):'—'}</td>
+      <td class="n">${r[10]!=null?fmt(r[10],3):'—'}</td>
+    </tr>`;
+  }).join('');
+  $('rppinfo').textContent=`第 ${rpPage} / ${rpPages} 页 · 共 ${fmt(rpRowsAll.length)} 条`;
+  $('rpp0').disabled=$('rpp1').disabled=(rpPage<=1);
+  $('rpp2').disabled=$('rpp3').disabled=(rpPage>=rpPages);
+}
+let rptm; $('rpq').oninput=()=>{clearTimeout(rptm);rptm=setTimeout(()=>{rpPage=1;filterRepurchase();},220);};
+['rpStatus','rpBoard'].forEach(i=>$(i).onchange=()=>{rpPage=1;filterRepurchase();});
+$('rpsz').onchange=()=>{rpPage=1;renderRepurchaseTable();};
+$('rpp0').onclick=()=>{rpPage=1;renderRepurchaseTable();};
+$('rpp1').onclick=()=>{rpPage=Math.max(1,rpPage-1);renderRepurchaseTable();};
+$('rpp2').onclick=()=>{rpPage=Math.min(rpPages,rpPage+1);renderRepurchaseTable();};
+$('rpp3').onclick=()=>{rpPage=rpPages;renderRepurchaseTable();};
+$('rptbody').onclick=e=>{
+  const tag=e.target.closest('[data-rpjump]'); if(!tag) return;
+  $('rpBoard').value=tag.dataset.rpjump; rpPage=1; filterRepurchase();
+};
+$('rpExp').onclick=()=>{
+  const rp=D.rp;
+  const header=['最新公告日','回购起始日','代码','名称','所属板块','实施进度','已回购金额(万元)','已回购股数','已回购最低价(元)','已回购最高价(元)','计划金额下限(万元)','计划金额上限(万元)','计划价格上限(元)','占总股本上限(%)'];
+  const rows=rpRowsAll.map(ri=>{
+    const r=rp.rows[ri], st=D.stocks[r[1]];
+    return [rp.dates[r[0]], r[3]||'', st[0], st[1], st[2].map(bi=>D.boards[bi][1]).join('|'),
+      rp.statuses[r[2]]||'', r[5]??'', r[4]??'', r[8]??'', r[9]??'', r[6]??'', r[7]??'', r[11]??'', r[10]??''];
+  });
+  downloadCsv(`repurchase_${start}_${end}.csv`, header, rows);
 };
 
 /* ---------- 明细表(全量客户端分页 + 滚动增量全量) ---------- */
@@ -1083,11 +1470,17 @@ $('bExp').onclick=()=>{
 (async()=>{
   D=await decodePayload();
   const m=D.meta;
-  $('metaLine').textContent=`数据源 akshare.stock_ggcg_em("全部") · 更新 ${m.cache_time} · 全库 ${fmt(m.rows)} 条 · 公告日 ${m.min} ~ ${m.max} · 变动数量单位按「${m.unit}」 · 关联板块 ${m.boards_count} 个`;
+  $('metaLine').textContent=`数据源 ak.stock_ggcg_em("全部") · 更新 ${m.cache_time} · 全库 ${fmt(m.rows)} 条 · 公告日 ${m.min} ~ ${m.max} · 变动数量单位按「${m.unit}」 · 关联板块 ${m.boards_count} 个` + (m.rp_rows?` · 股份回购 ${fmt(m.rp_rows)} 条`:'');
   $('s').min=$('e').min=m.min; $('s').max=$('e').max=m.max;
   $('t').innerHTML='<option value="">全部类型</option>'+D.types.map(t=>`<option value="${esc(t)}">${esc(t)}</option>`).join('');
-  $('bf').innerHTML='<option value="">全部板块</option>'+D.boards.map((b,i)=>`<option value="${i}">${esc(b[1])} (${esc(D.cats[b[2]])})</option>`).join('');
-  drawBHead(); drawHead(); preset('3m');
+  const boardOpts='<option value="">全部板块</option>'+D.boards.map((b,i)=>`<option value="${i}">${esc(b[1])} (${esc(D.cats[b[2]])})</option>`).join('');
+  $('bf').innerHTML=boardOpts;
+  $('rpBoard').innerHTML=boardOpts;
+  if(D.rp && D.rp.statuses){
+    $('rpStatus').innerHTML='<option value="">全部进度</option>'+D.rp.statuses.map((s,i)=>`<option value="${i}">${esc(s)}</option>`).join('');
+    $('rpMetaLine').textContent=m.rp_rows?`更新 ${m.rp_cache_time} · 全库 ${fmt(m.rp_rows)} 条 · 最新公告 ${m.rp_min} ~ ${m.rp_max}`:'';
+  }
+  drawBHead(); drawRpHead(); drawHead(); preset('3m');
 })();
 </script>
 </body>
@@ -1098,6 +1491,7 @@ $('bExp').onclick=()=>{
 def main():
     ap = argparse.ArgumentParser(description="股东/高管增减持与板块联动静态看板生成器")
     ap.add_argument("--cache", default=str(DEFAULT_CACHE), help="缓存文件路径（支持 .parquet / .pkl / .csv）")
+    ap.add_argument("--rp-cache", default=str(DEFAULT_RP_CACHE), help="股票回购缓存文件路径")
     ap.add_argument("--boards", default=None, help="ztjj_board_stocks.csv 路径")
     ap.add_argument("--out", default=str(DEFAULT_HTML), help="输出 HTML 路径")
     ap.add_argument("--refresh", action="store_true", help="强制重新下载")
@@ -1107,6 +1501,7 @@ def main():
     args = ap.parse_args()
 
     cache_path = Path(args.cache).resolve()
+    rp_cache_path = Path(args.rp_cache).resolve()
     out_path = Path(args.out).resolve()
     board_csv = resolve_board_csv(args.boards)
     members = load_board_members(board_csv)
@@ -1117,7 +1512,10 @@ def main():
 
     raw, cache_time = load_raw_ggcg(cache_path, force_refresh=args.refresh, demo=args.demo, members=members)
     df, unit = prepare_data(raw, unit_override=args.qty_unit)
-    payload = build_compact_payload(df, members, unit, cache_time)
+    rp_raw, rp_cache_time = load_raw_repurchase(rp_cache_path, force_refresh=args.refresh, demo=args.demo, members=members)
+    rp_df = prepare_repurchase_data(rp_raw)
+    print(f"[回购] 整理完成：{len(rp_df):,} 条记录")
+    payload = build_compact_payload(df, members, unit, cache_time, rp_df=rp_df, rp_cache_time=rp_cache_time)
     html = render_html(payload, args.plotly_js)
 
     out_path.parent.mkdir(parents=True, exist_ok=True)
