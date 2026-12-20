@@ -195,7 +195,7 @@ docs/     HTML 输出（GitHub Actions 每个交易日自动重新生成，仅�
 | | 板块轮动与宽基比较 | <img src="docs/板块轮动与宽基比较.png" width="360"> | https://owen434.github.io/broad-index-dashboard/board_rotation.html |
 | | 板块异动与均线宽度 | <img src="docs/板块异动与均线宽度.png" width="360"> | https://owen434.github.io/broad-index-dashboard/board_anomaly.html|
 | | 板块与全市场均线斜率分位 | <img src="docs/板块与全市场均线斜率分位.png" width="360"> | https://owen434.github.io/broad-index-dashboard/board_ma_slope.html |
-| | 股东/高管增减持与板块联动 | <img src="docs/全市场股票收益分析.png" width="360"> | https://owen434.github.io/broad-index-dashboard/ggcg_dashboard.html |
+| | 股东/高管增减持与板块联动 | <img src="docs/增减持统计.png" width="360"> | https://owen434.github.io/broad-index-dashboard/ggcg_dashboard.html |
 | **② 板块基金** | 八大指标矩阵 |  <img src="docs/基金八大指标矩阵.png" width="360">  | https://owen434.github.io/broad-index-dashboard/fund_indicators_matrix.html |
 | | 评分矩阵 | <img src="docs/基金评分矩阵.png" width="360">| https://owen434.github.io/broad-index-dashboard/fund_score_matrix.html |
 | | 风险排名百分位 | <img src="docs/基金风险排名与历史分位.png" width="360"> | https://owen434.github.io/broad-index-dashboard/fund_riskrank_percentile.html |
