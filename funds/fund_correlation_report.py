@@ -120,7 +120,9 @@ def _std_index_df(df):
     out = df[["Date", "Close"]].copy()
     out["Date"] = pd.to_datetime(out["Date"], errors="coerce")
     out["Close"] = pd.to_numeric(out["Close"], errors="coerce")
-    return out.dropna().drop_duplicates("Date").sort_values("Date").reset_index(drop=True)
+    out = out.dropna()
+    out = out[out["Close"] > 0]
+    return out.drop_duplicates("Date").sort_values("Date").reset_index(drop=True)
 
 
 def fetch_index_closes(end, cache_dir=INDEX_CACHE, refresh=False):
