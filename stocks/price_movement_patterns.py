@@ -266,6 +266,10 @@ def get_stock_data(code: str, name: str = "") -> pd.DataFrame:
         for col in ['Open', 'High', 'Low', 'Close', 'Volume']:
             df[col] = pd.to_numeric(df[col], errors='coerce')
         df.dropna(subset=['Close'], inplace=True)
+        # 过滤非正收盘价（防止新浪外盘接口偶发返回 0 导致 BIAS=-100% 等指标崩盘）
+        df = df[df['Close'] > 0]
+        if df.empty:
+            return pd.DataFrame()
         
         # 计算均线[cite: 3]
         df['MA5'] = df['Close'].rolling(window=5).mean()
