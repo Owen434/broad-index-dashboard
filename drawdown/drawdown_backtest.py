@@ -113,9 +113,12 @@ def load_indices(here):
             s = pd.Series(pd.to_numeric(df[price_col], errors="coerce").values,
                           index=pd.to_datetime(df[date_col], errors="coerce"))
             key = f"{name}({code})"
-            out[key] = s.sort_index().dropna()
-            meta[key] = {"section": "宽基指数", "type": category, "code": code,
-                         "region": region}
+            s = s.sort_index().dropna()
+            s = s[s > 0]
+            if not s.empty:
+                out[key] = s
+                meta[key] = {"section": "宽基指数", "type": category, "code": code,
+                             "region": region}
         except Exception as e:  # 单个失败不影响其余
             print(f"[跳过] {name}({code}): {e}")
     return out, meta
