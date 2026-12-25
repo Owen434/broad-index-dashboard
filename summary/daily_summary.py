@@ -186,6 +186,34 @@ def simulate_next_day(close: pd.Series, pct: float):
 
 
 # ============================================================ ① / ② 宽基指数
+def _load_broad_snapshot(universe: dict) -> dict[str, dict]:
+    """读取 stock_analysis_suite.py 当日写入的宽基收盘价快照，避免同一工作流内重复拉取导致口径打架。"""
+    snap_path = DIR_STOCKS / ".cache" / "broad_indices_close.json"
+    if not snap_path.exists():
+        return {}
+    try:
+        data = json.loads(snap_path.read_text(encoding="utf-8"))
+        if data.get("generated_date") != datetime.now().strftime("%Y-%m-%d"):
+            return {}
+        series_map = data.get("series") or {}
+        out: dict[str, dict] = {}
+        for code, info in universe.items():
+            pairs = series_map.get(code)
+            if not pairs:
+                continue
+            dates = pd.to_datetime([p[0] for p in pairs], errors="coerce")
+            vals = pd.to_numeric([p[1] for p in pairs], errors="coerce")
+            close = pd.Series(vals, index=dates).dropna()
+            close = close[close > 0]
+            close = close[~close.index.duplicated(keep="last")].sort_index()
+            if not close.empty:
+                out[code] = {"name": info[0], "group": info[4], "close": close}
+        return out
+    except Exception as exc:
+        print(f"  [宽基] 快照读取失败，改为实时拉取: {exc}")
+        return {}
+
+
 def fetch_broad_indices() -> dict[str, dict]:
     """返回 {code: {name, group, close(Series)}}。取数复用 price_movement_patterns,
     宽基池也直接用它的 BROAD_INDICES, 免得两处名单对不上。"""
@@ -194,7 +222,10 @@ def fetch_broad_indices() -> dict[str, dict]:
         return {}
 
     universe = PM.BROAD_INDICES
-    out: dict[str, dict] = {}
+    out: dict[str, dict] = _load_broad_snapshot(universe)
+    if out:
+        print(f"  [宽基] 复用当日快照 {len(out)}/{len(universe)} 只")
+    missing = [c for c in universe if c not in out]
 
     def _one(code: str):
         info = universe[code]
@@ -202,20 +233,24 @@ def fetch_broad_indices() -> dict[str, dict]:
         if df is None or df.empty or "Close" not in df.columns:
             return code, None
         close = pd.to_numeric(df["Close"], errors="coerce").dropna()
+        close = close[close > 0]
+        if close.empty:
+            return code, None
         return code, {"name": info[0], "group": info[4], "close": close}
 
-    with ThreadPoolExecutor(max_workers=FETCH_WORKERS) as pool:
-        futs = {pool.submit(_one, c): c for c in universe}
-        for fut in as_completed(futs):
-            try:
-                code, payload = fut.result()
-            except Exception as exc:
-                DATA_HEALTH.append(f"宽基 {futs[fut]} 取数异常: {type(exc).__name__}")
-                continue
-            if payload is None:
-                DATA_HEALTH.append(f"宽基 {futs[fut]} 无行情")
-                continue
-            out[code] = payload
+    if missing:
+        with ThreadPoolExecutor(max_workers=FETCH_WORKERS) as pool:
+            futs = {pool.submit(_one, c): c for c in missing}
+            for fut in as_completed(futs):
+                try:
+                    code, payload = fut.result()
+                except Exception as exc:
+                    DATA_HEALTH.append(f"宽基 {futs[fut]} 取数异常: {type(exc).__name__}")
+                    continue
+                if payload is None:
+                    DATA_HEALTH.append(f"宽基 {futs[fut]} 无行情")
+                    continue
+                out[code] = payload
 
     # 保持 BROAD_INDICES 里的原始顺序(A股 -> 美股 -> 港股 -> 外盘)
     return {c: out[c] for c in universe if c in out}
