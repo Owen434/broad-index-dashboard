@@ -715,6 +715,7 @@ def analyze_one(args):
 
         # ---------- ② 八大指标 + 过热评分（口径 = 18 号内核）----------
         close = pd.to_numeric(df['Close'], errors='coerce').dropna()
+        close = close[close > 0]
         close = close[~close.index.duplicated(keep='last')].sort_index()
         if cfg['max_bars'] and len(close) > cfg['max_bars']:
             close = close.tail(cfg['max_bars'])
@@ -1751,6 +1752,7 @@ def run_pipeline(tasks, cfg, t_start):
         pool_exec = None
 
     analyze_futures = []
+    broad_snapshot = {}
     with ThreadPoolExecutor(max_workers=FETCH_WORKERS) as tp:
         fetch_futures = [tp.submit(P.fetch_task, t) for t in tasks]
         for fut in as_completed(fetch_futures):
@@ -1761,10 +1763,32 @@ def run_pipeline(tasks, cfg, t_start):
                 continue
             print(f">>> 已获取: [{task['region']}]【{task.get('sector_display') or task['sector']}】 "
                   f"{task['name']} ({task['code']})")
+            if task['code'] in P.BROAD_INDICES and 'Close' in df.columns:
+                _cs = pd.to_numeric(df['Close'], errors='coerce').dropna()
+                _cs = _cs[_cs > 0]
+                _cs = _cs[~_cs.index.duplicated(keep='last')].sort_index()
+                if not _cs.empty:
+                    broad_snapshot[task['code']] = [
+                        [d.strftime('%Y-%m-%d'), float(v)] for d, v in _cs.items()
+                    ]
             if pool_exec is not None:
                 analyze_futures.append(pool_exec.submit(analyze_one, (task, df, cfg)))
             else:
                 collect(analyze_one((task, df, cfg)))
+
+    if broad_snapshot:
+        try:
+            snap_path = os.path.join(os.path.dirname(os.path.abspath(__file__)),
+                                     '.cache', 'broad_indices_close.json')
+            os.makedirs(os.path.dirname(snap_path), exist_ok=True)
+            with open(snap_path, 'w', encoding='utf-8') as f:
+                json.dump({
+                    'generated_date': time.strftime('%Y-%m-%d'),
+                    'series': broad_snapshot,
+                }, f, ensure_ascii=False)
+            print(f"💾 已写入宽基收盘价快照: {snap_path}（{len(broad_snapshot)} 只）")
+        except Exception as e:
+            print(f"⚠️ 宽基收盘价快照写入失败（忽略）: {e}")
 
     if pool_exec is not None:
         for fut in as_completed(analyze_futures):
