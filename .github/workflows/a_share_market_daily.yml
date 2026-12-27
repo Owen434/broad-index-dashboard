@@ -1,0 +1,84 @@
+name: A-share market daily update
+
+on:
+  schedule:
+    - cron: "40 15 * * *"
+  workflow_dispatch:
+
+concurrency:
+  group: daily-update
+  cancel-in-progress: false
+
+permissions:
+  contents: write
+
+jobs:
+  update-a-share-market:
+    runs-on: ubuntu-latest
+    env:
+      TZ: Asia/Shanghai
+      PYTHONUNBUFFERED: "1"
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+          cache: pip
+
+      - name: Resolve Beijing dates
+        id: dates
+        run: |
+          echo "start=$(date -d '3 years ago' +%F)" >> "$GITHUB_OUTPUT"
+          echo "end=$(date +%F)" >> "$GITHUB_OUTPUT"
+
+      - name: Restore A-share price cache
+        uses: actions/cache@v4
+        with:
+          path: stocks/.cache/a_share
+          key: a-share-cache-v1-${{ runner.os }}-${{ steps.dates.outputs.end }}-${{ github.run_id }}-${{ github.run_attempt }}
+          restore-keys: |
+            a-share-cache-v1-${{ runner.os }}-${{ steps.dates.outputs.end }}
+            a-share-cache-v1-${{ runner.os }}-
+
+      - name: Install dependencies
+        run: |
+          python -m pip install --upgrade pip
+          python -m pip install -r requirements.txt
+
+      - name: Run full A-share market analysis
+        working-directory: stocks
+        run: |
+          python a_share_market_dashboard.py \
+            --start-date "${{ steps.dates.outputs.start }}" \
+            --end-date "${{ steps.dates.outputs.end }}" \
+            --cache-dir .cache/a_share --output-dir a_share_dashboard \
+            --workers 4 --retry 2 --no-score
+
+      - name: Build board rotation
+        run: python stocks/board_rotation.py
+
+      - name: Build board anomalies and MA20 breadth
+        run: python stocks/board_anomaly.py
+
+      - name: Build board MA slope and percentiles
+        run: python stocks/board_ma_slope.py
+
+      - name: Build board resonance dashboard
+        run: python stocks/board_resonance.py
+
+      - name: Publish HTML to docs
+        run: |
+          mkdir -p docs
+          for page in a_share_market_dashboard board_rotation board_anomaly board_ma_slope board_resonance; do
+            test -s "stocks/a_share_dashboard/$page.html"
+            cp "stocks/a_share_dashboard/$page.html" "docs/$page.html"
+          done
+
+      - name: Commit and push dashboards
+        uses: stefanzweifel/git-auto-commit-action@v5
+        with:
+          commit_message: "chore: update A-share dashboards ${{ steps.dates.outputs.end }}"
+          file_pattern: "docs/a_share_market_dashboard.html docs/board_rotation.html docs/board_anomaly.html docs/board_ma_slope.html docs/board_resonance.html README.md"
+          commit_user_name: github-actions[bot]
+          commit_user_email: 41898282+github-actions[bot]@users.noreply.github.com
+          commit_author: Owen434 <128884918+Owen434@users.noreply.github.com>
