@@ -28,7 +28,7 @@ jobs:
       - name: Resolve Beijing dates
         id: dates
         run: |
-          echo "start=$(date -d '3 years ago' +%F)" >> "$GITHUB_OUTPUT"
+          echo "start=$(date -d '10 years ago' +%F)" >> "$GITHUB_OUTPUT"
           echo "end=$(date +%F)" >> "$GITHUB_OUTPUT"
 
       - name: Restore A-share price cache
