@@ -1388,7 +1388,7 @@ def analyze(cfg: Config, core: Any) -> Tuple[Dict[str, Any], List[Dict[str, Any]
 
 def parse_args() -> Config:
     today = pd.Timestamp.now(tz="Asia/Shanghai").tz_localize(None).normalize()
-    default_start = today - pd.DateOffset(years=10)
+    default_start = today - pd.DateOffset(years=3)
     parser = argparse.ArgumentParser(description="近十年 A 股全市场收益与评分汇总看板")
     parser.add_argument("--start-date", default=default_start.strftime("%Y-%m-%d"))
     parser.add_argument("--end-date", default=today.strftime("%Y-%m-%d"))
